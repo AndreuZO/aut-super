@@ -1,0 +1,236 @@
+/* Aut Super — Estilos KIPUGIA aislados para píldora flotante en OneDrive e iinvision.
+   Paleta KIPUGIA: #071B49 · #087BC1 · #00C7D9 · #00CBA5 · tipografía Sora. */
+@font-face {
+  font-family: "AS Sora";
+  src: url("chrome-extension://__MSG_@@extension_id__/fonts/Sora.ttf") format("truetype");
+  font-weight: 100 800;
+}
+
+.as-dock {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  font: 12px/1.4 "AS Sora", "Segoe UI", system-ui, sans-serif;
+  color: #071B49;
+}
+
+.as-dock *,
+.as-dock *::before,
+.as-dock *::after {
+  box-sizing: border-box;
+}
+
+/* Protección contra modo oscuro invertido de iinvision */
+html[style*="invert"] .as-dock,
+body[style*="invert"] .as-dock,
+.dark-mode .as-dock {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+.as-pill {
+  --as-c: #00E5FF;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 16px 0 12px;
+  border: 1.5px solid var(--as-c);
+  border-radius: 999px;
+  background: #071B49;
+  color: #fff;
+  font: 700 11px "AS Sora", "Segoe UI", system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 0 0 3px rgba(0, 229, 255, .14), 0 8px 20px rgba(7, 27, 73, .32);
+  transition: transform .15s ease, box-shadow .2s ease, border-color .2s ease;
+}
+
+.as-pill:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 0 0 3px rgba(0, 229, 255, .24), 0 10px 24px rgba(7, 27, 73, .42);
+}
+
+.as-pill.as-ok {
+  --as-c: #00CBA5;
+}
+
+.as-pill.as-warn {
+  --as-c: #F59E0B;
+}
+
+.as-pill.as-busy {
+  --as-c: #00C7D9;
+  cursor: wait;
+}
+
+.as-pill-logo {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  display: inline-flex;
+}
+
+.as-pill-logo svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.as-pill-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(0, 229, 255, .16);
+  border: 1px solid rgba(0, 229, 255, .45);
+  color: #00E5FF;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.as-pill.as-ok .as-pill-badge {
+  background: rgba(0, 203, 165, .18);
+  border-color: rgba(0, 203, 165, .55);
+  color: #6EE7B7;
+}
+
+.as-toast {
+  width: 320px;
+  max-width: calc(100vw - 40px);
+  border: 1.5px solid #00C7D9;
+  border-radius: 16px;
+  background: #F4F8FC;
+  color: #071B49;
+  overflow: hidden;
+  box-shadow: 0 0 0 4px rgba(0, 199, 217, .14), 0 16px 36px rgba(7, 27, 73, .28);
+}
+
+.as-toast[hidden] {
+  display: none !important;
+}
+
+.as-toast-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  background: #071B49;
+  color: #fff;
+}
+
+.as-toast-head::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.5px;
+  background: linear-gradient(90deg, #00E5FF, #087BC1, #00CBA5, #00E5FF);
+}
+
+.as-toast-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.as-toast-title strong {
+  display: block;
+  font-size: 12.5px;
+  color: #fff;
+}
+
+.as-toast-title span {
+  display: block;
+  font-size: 10.5px;
+  color: #A9C6EA;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.as-toast-x {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .1);
+  color: #fff;
+  font: 600 16px/1 "AS Sora", system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.as-toast-x:hover {
+  background: rgba(0, 229, 255, .3);
+}
+
+.as-toast-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.as-toast-msg {
+  font-size: 11.5px;
+  color: #33466B;
+  margin: 0;
+}
+
+.as-toast-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: #DCE6F0;
+  overflow: hidden;
+}
+
+.as-toast-bar i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #00E5FF, #00CBA5);
+  transition: width .2s ease;
+}
+
+.as-toast-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.as-btn {
+  height: 29px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1.5px solid #C9D6E6;
+  background: #fff;
+  color: #071B49;
+  font: 600 11px "AS Sora", "Segoe UI", system-ui, sans-serif;
+  cursor: pointer;
+  transition: border-color .15s, background .15s, transform .15s;
+}
+
+.as-btn:hover:not(:disabled) {
+  border-color: #087BC1;
+  background: #F2F9FE;
+  transform: translateY(-1px);
+}
+
+.as-btn-primary {
+  border-color: #087BC1;
+  background: #087BC1;
+  color: #fff;
+}
+
+.as-btn-primary:hover:not(:disabled) {
+  background: #06639C;
+  border-color: #06639C;
+}
+
+.as-btn:disabled {
+  opacity: .55;
+  cursor: default;
+}

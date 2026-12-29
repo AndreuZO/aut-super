@@ -1,0 +1,65 @@
+{
+  "manifest_version": 3,
+  "name": "Aut Super — Verificador de Cierre",
+  "version": "0.1.0",
+  "description": "Importa el Excel de iinvision, genera la tabla dinámica para correo y verifica evidencias Grado C/D y responsables en OneDrive. Todo 100% local.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": [
+    "storage"
+  ],
+  "action": {
+    "default_title": "Abrir Aut Super — Verificador de Cierre",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://epctech-my.sharepoint.com/*"
+      ],
+      "js": [
+        "lib/onedrive-dom.js",
+        "onedrive-content.js"
+      ],
+      "css": [
+        "onedrive-content.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://iinvision.epcglobalsolutions.com/*"
+      ],
+      "js": [
+        "iinvision-content.js"
+      ],
+      "css": [
+        "onedrive-content.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "fonts/Sora.ttf"
+      ],
+      "matches": [
+        "https://epctech-my.sharepoint.com/*",
+        "https://iinvision.epcglobalsolutions.com/*"
+      ]
+    }
+  ]
+}
