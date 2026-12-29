@@ -18,6 +18,20 @@
   const PHOTO_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'bmp', 'gif', 'tif', 'tiff', 'avif']);
   const VIDEO_EXTS = new Set(['mp4', 'mov', 'avi', 'mkv', 'webm', '3gp', 'm4v', 'wmv', 'mpeg', 'mpg']);
 
+  // Tipos de producto no relevantes (cajas de accesorios BOS, cargadores sueltos, cables, etc.)
+  // que no se cuentan en la tabla dinámica ni en la verificación Grado C/D por defecto.
+  const RE_EXCLUDED_PRODUCT_TYPE =
+    /^(?:bos(?:\s*[-/].*)?|box\s+of\s+stuff|ac\s*adapter|power\s*adapter|power\s*cord|charger|cargador(?:es)?|cables?|accessor(?:y|ies)|accesorios?|bag|backpack|maletin|mochila)$/i;
+
+  /**
+   * Indica si un Tipo de producto corresponde a BOS o accesorio no relevante.
+   * @param {string} productType
+   * @returns {boolean}
+   */
+  function isExcludedProductType(productType) {
+    return RE_EXCLUDED_PRODUCT_TYPE.test(normalizeText(productType));
+  }
+
   const COLUMN_ALIASES = {
     unique: ['unique #', 'unico', 'unique', 'unique id', 'id unico'],
     project: ['project #', 'proyecto', 'project', 'project id', 'nro proyecto'],
@@ -149,6 +163,7 @@
       const project = projectRaw || (unique.length >= 11 ? unique.slice(0, 7) : '');
       const status = get(r, 'status');
       const productType = get(r, 'productType') || '(Sin tipo)';
+      const isExcluded = isExcludedProductType(productType);
       const condition = normalizeGrade(get(r, 'condition'));
       const auditedCondition = normalizeGrade(get(r, 'auditedCondition'));
       const grade = condition || auditedCondition;
@@ -157,7 +172,8 @@
 
       const statusNorm = normalizeText(status);
       const isAudited = Boolean(grade) || (Boolean(auditor) && statusNorm !== 'received' && statusNorm !== 'recibido');
-      const requiresEvidence = isAudited && REQUIRED_GRADES.has(grade);
+      // BOS y accesorios excluidos nunca exigen evidencia C/D
+      const requiresEvidence = !isExcluded && isAudited && REQUIRED_GRADES.has(grade);
 
       const itemClient = get(r, 'client');
       const itemLocName = get(r, 'locationName');
@@ -171,6 +187,7 @@
         serial: get(r, 'serial'),
         status,
         productType,
+        isExcluded,
         manufacturer: get(r, 'manufacturer'),
         model: get(r, 'model') || get(r, 'modelFull'),
         grade,
@@ -224,28 +241,36 @@
 
   /**
    * Construye la tabla dinámica equivalente a Hoja1 de Excel:
-   * Filtro: Product Type / Tipo de producto
+   * Filtro: Product Type / Tipo de producto (excluye BOS y accesorios por defecto)
    * Filas: Proyecto -> Condición (Grado) -> Auditor
    * Valores: Cuenta de Único
    * @param {object[]} items
-   * @param {{ productTypes?: string[]|null }} [options]
+   * @param {{ productTypes?: string[]|null, includeExcluded?: boolean }} [options]
    */
   function buildPivotTable(items, options) {
     const opts = options || {};
     const typeCounts = new Map();
+    let excludedCount = 0;
     for (const it of items) {
       const pt = it.productType || '(Sin tipo)';
-      typeCounts.set(pt, (typeCounts.get(pt) || 0) + 1);
+      const isEx = Boolean(it.isExcluded || isExcludedProductType(pt));
+      if (isEx) excludedCount++;
+      const prev = typeCounts.get(pt) || { name: pt, count: 0, excluded: isEx };
+      prev.count++;
+      typeCounts.set(pt, prev);
     }
-    const productTypes = [...typeCounts.entries()]
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'es'));
+    const productTypes = [...typeCounts.values()]
+      .sort((a, b) => Number(a.excluded) - Number(b.excluded) || b.count - a.count || a.name.localeCompare(b.name, 'es'));
 
-    const allowed = Array.isArray(opts.productTypes) && opts.productTypes.length > 0
-      ? new Set(opts.productTypes)
-      : null;
+    const hasExplicitSelection = Array.isArray(opts.productTypes) && opts.productTypes.length > 0;
+    const allowed = hasExplicitSelection ? new Set(opts.productTypes) : null;
 
-    const filtered = allowed ? items.filter((it) => allowed.has(it.productType || '(Sin tipo)')) : items;
+    const filtered = items.filter((it) => {
+      const pt = it.productType || '(Sin tipo)';
+      if (allowed) return allowed.has(pt);
+      if (!opts.includeExcluded && (it.isExcluded || isExcludedProductType(pt))) return false;
+      return true;
+    });
     const byProject = new Map();
 
     for (const it of filtered) {
@@ -280,10 +305,89 @@
 
     return {
       productTypes,
+      excludedCount,
       selectedProductTypes: allowed ? [...allowed] : null,
       projects,
       grandTotal: filtered.length,
     };
+  }
+
+  /**
+   * Escapa caracteres HTML básicos.
+   * @param {string} s
+   * @returns {string}
+   */
+  function escHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  /**
+   * Genera HTML nativo con estilos inline exactos de Excel PivotTable (Outlook Desktop, Outlook Web, Gmail).
+   * Al pegarlo con Ctrl+V en el correo aparece como tabla editable idéntica a copiar desde Excel.
+   * @param {object} pivot Resultado de buildPivotTable()
+   * @param {{ showAuditors?: boolean }} [options]
+   * @returns {string}
+   */
+  function buildPivotEmailHtml(pivot, options) {
+    const showAuditors = Boolean(options && options.showAuditors);
+    const font = "Calibri, 'Segoe UI', Arial, sans-serif";
+    const rows = [];
+
+    // Encabezado azul Excel (#4F81BD)
+    rows.push(
+      '<tr>' +
+        `<td bgcolor="#4F81BD" style="background-color:#4F81BD;color:#FFFFFF;font-family:${font};font-size:11pt;font-weight:bold;text-align:left;padding:4pt 14pt 4pt 4pt;border-top:1pt solid #365F91;border-bottom:1pt solid #365F91;white-space:nowrap;">Etiquetas de fila</td>` +
+        `<td bgcolor="#4F81BD" style="background-color:#4F81BD;color:#FFFFFF;font-family:${font};font-size:11pt;font-weight:bold;text-align:right;padding:4pt 4pt 4pt 14pt;border-top:1pt solid #365F91;border-bottom:1pt solid #365F91;white-space:nowrap;">Cuenta de Único</td>` +
+      '</tr>'
+    );
+
+    for (const proj of pivot.projects) {
+      rows.push(
+        '<tr>' +
+          `<td bgcolor="#DCE6F1" style="background-color:#DCE6F1;color:#000000;font-family:${font};font-size:11pt;font-weight:bold;text-align:left;padding:3pt 14pt 3pt 4pt;white-space:nowrap;">${escHtml(proj.project)}</td>` +
+          `<td bgcolor="#DCE6F1" style="background-color:#DCE6F1;color:#000000;font-family:${font};font-size:11pt;font-weight:bold;text-align:right;padding:3pt 4pt 3pt 14pt;white-space:nowrap;">${proj.total}</td>` +
+        '</tr>'
+      );
+
+      for (const gr of proj.grades) {
+        rows.push(
+          '<tr>' +
+            `<td bgcolor="#FFFFFF" style="background-color:#FFFFFF;color:#000000;font-family:${font};font-size:11pt;font-weight:normal;text-align:left;padding:2.5pt 14pt 2.5pt 18pt;white-space:nowrap;">&nbsp;&nbsp;&nbsp;${escHtml(gr.grade)}</td>` +
+            `<td bgcolor="#FFFFFF" style="background-color:#FFFFFF;color:#000000;font-family:${font};font-size:11pt;font-weight:normal;text-align:right;padding:2.5pt 4pt 2.5pt 14pt;white-space:nowrap;">${gr.total}</td>` +
+          '</tr>'
+        );
+
+        if (showAuditors) {
+          for (const aud of gr.auditors) {
+            rows.push(
+              '<tr>' +
+                `<td bgcolor="#FFFFFF" style="background-color:#FFFFFF;color:#333333;font-family:${font};font-size:10.5pt;font-weight:normal;text-align:left;padding:2pt 14pt 2pt 32pt;white-space:nowrap;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${escHtml(aud.auditor)}</td>` +
+                `<td bgcolor="#FFFFFF" style="background-color:#FFFFFF;color:#333333;font-family:${font};font-size:10.5pt;font-weight:normal;text-align:right;padding:2pt 4pt 2pt 14pt;white-space:nowrap;">${aud.total}</td>` +
+              '</tr>'
+            );
+          }
+        }
+      }
+    }
+
+    // Fila Total general con línea superior e inferior azul Excel
+    rows.push(
+      '<tr>' +
+        `<td bgcolor="#FFFFFF" style="background-color:#FFFFFF;color:#000000;font-family:${font};font-size:11pt;font-weight:bold;text-align:left;padding:4pt 14pt 4pt 4pt;border-top:1pt solid #4F81BD;border-bottom:1.5pt solid #365F91;white-space:nowrap;">Total general</td>` +
+        `<td bgcolor="#FFFFFF" style="background-color:#FFFFFF;color:#000000;font-family:${font};font-size:11pt;font-weight:bold;text-align:right;padding:4pt 4pt 4pt 14pt;border-top:1pt solid #4F81BD;border-bottom:1.5pt solid #365F91;white-space:nowrap;">${pivot.grandTotal}</td>` +
+      '</tr>'
+    );
+
+    return (
+      '<!--StartFragment-->' +
+      `<table border="0" cellpadding="0" cellspacing="0" style="border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt;font-family:${font};font-size:11pt;width:auto;">` +
+      `<tbody>${rows.join('')}</tbody></table>` +
+      '<!--EndFragment-->'
+    );
   }
 
   /**
@@ -438,8 +542,9 @@
     const itemByUnique = new Map();
     for (const it of items) itemByUnique.set(it.unique, it);
 
+    const excludedItems = items.filter((it) => it.isExcluded);
     const requiredItems = items.filter((it) => it.requiresEvidence);
-    const unauditedItems = items.filter((it) => !it.isAudited);
+    const unauditedItems = items.filter((it) => !it.isExcluded && !it.isAudited);
 
     // Agrupar entradas de OneDrive por Unique (múltiples fotos/videos cuentan como 1 Unique)
     const filesByUnique = new Map();
@@ -614,6 +719,7 @@
         unnamedFileCount: unnamedFiles.length,
         subfolderCount: subfolders.length,
         unauditedCount: unauditedItems.length,
+        excludedCount: excludedItems.length,
         totalOneDriveFiles: (onedriveEntries || []).filter((e) => !e.isFolder).length,
         completionPct: requiredItems.length ? Math.round((coveredCount / requiredItems.length) * 100) : 100,
       },
@@ -626,6 +732,7 @@
       unnamedFiles,
       subfolders,
       unauditedItems,
+      excludedItems,
     };
   }
 
@@ -718,11 +825,13 @@
     DEFAULT_ONEDRIVE_BASE_URL,
     IINVISION_ITEM_BASE,
     REQUIRED_GRADES,
+    isExcludedProductType,
     normalizeText,
     normalizeUnique,
     normalizeGrade,
     normalizeIinvisionRows,
     buildPivotTable,
+    buildPivotEmailHtml,
     buildProjectFolderUrl,
     extractProjectIdFromUrl,
     classifyMediaType,

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Aut Super — Verificador de Cierre",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Importa el Excel de iinvision, genera la tabla dinámica para correo y verifica evidencias Grado C/D y responsables en OneDrive. Todo 100% local.",
   "icons": {
     "16": "icons/icon16.png",

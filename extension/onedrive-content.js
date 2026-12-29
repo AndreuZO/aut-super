@@ -8,6 +8,7 @@
   window.__autSuperOneDriveCargado = true;
 
   const PENDING_KEY = 'autSuperPendingScan';
+  const PROGRESS_KEY = 'autSuperScanProgress';
   const SCANS_KEY = 'autSuperScans';
   const LAST_SCAN_KEY = 'autSuperLastScan';
   const PENDING_TTL_MS = 3 * 60 * 1000;
@@ -115,7 +116,7 @@
 
     const originalTop = scroller.scrollTop;
     scroller.scrollTop = 0;
-    await sleep(220);
+    await sleep(180);
     harvest();
 
     const maxSteps = 260;
@@ -123,7 +124,7 @@
 
     for (let step = 0; step < maxSteps; step++) {
       const maxTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-      const pct = maxTop > 0 ? Math.min(98, Math.round((scroller.scrollTop / maxTop) * 100)) : 100;
+      const pct = maxTop > 0 ? Math.min(96, Math.round((scroller.scrollTop / maxTop) * 100)) : 100;
       if (onProgress) onProgress({ count: collected.size, pct });
 
       if (scroller.scrollTop >= maxTop - 2) {
@@ -131,13 +132,13 @@
         if (added === 0) bottomStablePasses++;
         else bottomStablePasses = 0;
         if (bottomStablePasses >= 2) break;
-        await sleep(260);
+        await sleep(220);
         continue;
       }
 
-      const jump = Math.max(180, Math.floor(scroller.clientHeight * 0.65));
+      const jump = Math.max(240, Math.floor((scroller.clientHeight || 400) * 0.78));
       scroller.scrollTop = Math.min(maxTop, scroller.scrollTop + jump);
-      await sleep(200);
+      await sleep(170);
       harvest();
     }
 
@@ -255,9 +256,28 @@
     ui.barFill.style.width = '12%';
 
     try {
+      if (isAuto) {
+        chrome.storage.local.set({
+          [PROGRESS_KEY]: { projectId: proj, phase: 'scanning', count: 0, pct: 25, updatedAt: Date.now() },
+        }).catch(() => {});
+      }
+
+      let lastPush = 0;
       const result = await scanCurrentFolder(({ count, pct }) => {
         ui.barFill.style.width = `${Math.max(12, pct)}%`;
         ui.toastMsg.textContent = `Leyendo nombres y responsables… (${count} elementos detectados)`;
+        if (isAuto && Date.now() - lastPush > 250) {
+          lastPush = Date.now();
+          chrome.storage.local.set({
+            [PROGRESS_KEY]: {
+              projectId: proj,
+              phase: 'scanning',
+              count,
+              pct: Math.max(25, Math.min(96, pct)),
+              updatedAt: lastPush,
+            },
+          }).catch(() => {});
+        }
       });
 
       const payload = {
@@ -270,7 +290,13 @@
       };
 
       await saveScanResult(proj, payload);
-      await chrome.storage.local.remove(PENDING_KEY);
+
+      if (isAuto) {
+        // Avisar al service worker para cerrar la pestaña silenciosa en segundo plano
+        chrome.runtime.sendMessage({ type: 'SCAN_COMPLETE', projectId: proj }).catch(() => {});
+      } else {
+        await chrome.storage.local.remove([PENDING_KEY, PROGRESS_KEY]);
+      }
 
       ui.barFill.style.width = '100%';
       ui.pill.classList.remove('as-busy');

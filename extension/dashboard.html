@@ -3,11 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aut Super — Verificador de Cierre de Proyectos</title>
+  <title>Aut Super — Cierre de Proyectos</title>
   <link rel="stylesheet" href="dashboard.css">
 </head>
 <body>
   <div class="app">
+    <!-- Barra superior compacta KIPUGIA -->
     <header class="hero">
       <div class="hero-inner">
         <div class="brand">
@@ -33,188 +34,175 @@
               <span id="projectBadge" class="badge-project" hidden>Proyecto —</span>
               <span id="langBadge" class="badge-soft" hidden>ES</span>
             </div>
-            <p id="heroSubtitle" class="brand-sub">Verificador de cierre de proyectos · Tabla dinámica para correo y evidencias Grado C/D en OneDrive</p>
+            <p id="heroSubtitle" class="brand-sub">Tabla dinámica para correo y comprobación automática Grado C/D en OneDrive</p>
           </div>
         </div>
         <div class="hero-actions">
-          <button id="btnToggleConfig" type="button" class="btn-ghost">Configurar OneDrive</button>
-          <button id="btnReset" type="button" class="btn-ghost" hidden>Limpiar sesión</button>
+          <button id="btnPickExcelTop" type="button" class="btn-ghost" hidden>Cambiar Excel</button>
+          <button id="btnToggleConfig" type="button" class="btn-ghost">⚙ OneDrive</button>
         </div>
       </div>
       <div class="hero-glow"></div>
     </header>
 
     <main class="main">
-      <!-- Configuración editable del enlace raíz de OneDrive -->
+      <!-- Configuración desplegable del compartido de OneDrive -->
       <section id="configPanel" class="config-box" hidden>
         <div class="config-head">
           <strong>Enlace raíz compartido de OneDrive (FOTOS DE AUDITORIA)</strong>
           <button id="btnCloseConfig" type="button" class="icon-close" title="Cerrar">×</button>
         </div>
-        <p class="muted">Aut Super usa esta URL base y agrega automáticamente <code>/&lt;N° Proyecto&gt;</code> para abrir y leer la carpeta sin descargar archivos.</p>
         <div class="config-row">
           <input id="inputBaseUrl" type="url" class="input-text" placeholder="https://epctech-my.sharepoint.com/shared?id=...">
-          <button id="btnSaveConfig" type="button" class="btn btn-primary">Guardar</button>
-          <button id="btnRestoreConfig" type="button" class="btn">Restaurar EPC</button>
+          <button id="btnSaveConfig" type="button" class="btn btn-primary btn-sm">Guardar</button>
+          <button id="btnRestoreConfig" type="button" class="btn btn-sm">Restaurar EPC</button>
         </div>
       </section>
 
-      <!-- Flujo kipu con cordón vertical y nudos -->
-      <div class="kipu-flow">
-        <div class="kipu-cord" aria-hidden="true"></div>
+      <input id="fileExcel" type="file" accept=".xlsx,.csv,.tsv" hidden>
+      <input id="fileLocalFolder" type="file" webkitdirectory multiple hidden>
 
-        <!-- PASO 1: Importar Excel de iinvision -->
-        <section id="stepImport" class="kipu-card" data-state="active">
-          <div class="card-head">
-            <div>
-              <h2>1 · Importar Excel del proyecto (iinvision)</h2>
-              <p class="muted">Acepta descargas de iinvision en español o inglés (<code>.xlsx</code> o <code>.csv</code>). Todo se procesa localmente.</p>
-            </div>
-            <div class="card-head-actions">
-              <button id="btnPickExcel" type="button" class="btn btn-primary">Elegir archivo Excel</button>
-            </div>
+      <!-- Estado inicial compacto (cuando aún no se carga ningún Excel) -->
+      <section id="emptyState" class="empty-card">
+        <div id="dropZone" class="dropzone" tabindex="0" role="button" aria-label="Arrastra aquí el Excel descargado de iinvision">
+          <div class="dropzone-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="12" y1="18" x2="12" y2="12"/>
+              <polyline points="9 15 12 12 15 15"/>
+            </svg>
           </div>
-
-          <div id="dropZone" class="dropzone" tabindex="0" role="button" aria-label="Arrastra aquí el Excel descargado de iinvision">
-            <div class="dropzone-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                <polyline points="14 2 14 8 20 8"/>
-                <line x1="12" y1="18" x2="12" y2="12"/>
-                <polyline points="9 15 12 12 15 15"/>
-              </svg>
-            </div>
-            <div>
-              <strong>Arrastra y suelta el Excel de iinvision aquí</strong>
-              <span>o haz clic para seleccionarlo (ej. <code>Items_29_12_2026...xlsx</code>)</span>
-            </div>
+          <div>
+            <h2>Suelta aquí el Excel del proyecto (iinvision)</h2>
+            <p class="muted">Acepta <code>.xlsx</code> o <code>.csv</code> en español o inglés · Excluye automáticamente <code>BOS</code> y accesorios · 100% local</p>
           </div>
-          <input id="fileExcel" type="file" accept=".xlsx,.csv,.tsv" hidden>
+          <button id="btnPickExcel" type="button" class="btn btn-primary">Elegir archivo</button>
+        </div>
+        <div id="importError" class="banner banner-err" hidden></div>
+      </section>
 
-          <div id="importSummary" class="import-summary" hidden></div>
-          <div id="importError" class="banner banner-err" hidden></div>
-        </section>
+      <!-- Tablero principal compacto (visible tras cargar Excel) -->
+      <div id="workspace" class="workspace" hidden>
+        <!-- Tira compacta con resumen del archivo cargado -->
+        <div id="importStrip" class="import-strip"></div>
 
-        <!-- PASO 2: Tabla Dinámica para Correo -->
-        <section id="stepPivot" class="kipu-card" hidden>
-          <div class="card-head">
-            <div>
-              <h2>2 · Tabla dinámica del proyecto (lista para correo)</h2>
-              <p class="muted">Misma estructura de tu Excel (<code>Proyecto → Grado → Auditor</code>). Filtra por tipo de producto y copia la imagen directa para Outlook.</p>
-            </div>
-            <div class="card-head-actions">
-              <button id="btnToggleAuditors" type="button" class="btn">Expandir auditores</button>
-              <button id="btnCopyPivotImg" type="button" class="btn btn-primary">Copiar imagen para correo</button>
-              <button id="btnDownloadPivotImg" type="button" class="btn">Descargar PNG</button>
-              <button id="btnCopyPivotText" type="button" class="btn">Copiar tabla</button>
-            </div>
-          </div>
-
-          <div class="pivot-layout">
-            <div class="pivot-controls">
-              <div class="filter-label">Tipo de producto (filtro de tabla dinámica)</div>
-              <div id="pivotTypeChips" class="chip-group"></div>
-              <div id="pivotCopyFeedback" class="inline-feedback" hidden></div>
-            </div>
-
-            <div class="pivot-preview-wrap">
-              <div id="pivotTableContainer" class="excel-pivot-shell"></div>
-            </div>
-          </div>
-        </section>
-
-        <!-- PASO 3: Comprobación en OneDrive -->
-        <section id="stepOneDrive" class="kipu-card" hidden>
-          <div class="card-head">
-            <div>
-              <h2>3 · Comprobar evidencias Grado C y D en OneDrive</h2>
-              <p class="muted">Abre la carpeta del proyecto en OneDrive compartido y lee los nombres y quién los subió sin descargar fotos ni videos.</p>
-            </div>
-            <div class="card-head-actions">
-              <button id="btnVerifyOneDrive" type="button" class="btn btn-primary">Verificar en OneDrive</button>
-              <button id="btnPickLocalFolder" type="button" class="btn" title="Respaldo si tienes la carpeta sincronizada en Windows">Carpeta local</button>
-            </div>
-          </div>
-
-          <input id="fileLocalFolder" type="file" webkitdirectory multiple hidden>
-
-          <div class="onedrive-bar">
-            <div class="onedrive-meta">
-              <span class="meta-label">Carpeta destino:</span>
-              <code id="targetFolderLabel" class="folder-code">FOTOS DE AUDITORIA / —</code>
-              <a id="linkOpenOneDrive" href="#" target="_blank" rel="noopener noreferrer" class="link-subtle">Abrir enlace</a>
-            </div>
-            <div id="scanStatusPill" class="status-pill status-idle">Pendiente de escanear</div>
-          </div>
-
-          <div id="oneDriveNotice" class="banner" hidden></div>
-        </section>
-
-        <!-- PASO 4: Resultados, Alertas y Responsables -->
-        <section id="stepResults" class="kipu-card" hidden>
-          <div class="card-head">
-            <div>
-              <h2>4 · Resultado del cruce y alertas por responsable</h2>
-              <p class="muted">Múltiples fotos o videos de un mismo Unique cuentan como 1 equipo cubierto. Solo se exige evidencia a equipos auditados Grado C y D.</p>
-            </div>
-            <div class="card-head-actions">
-              <button id="btnCopyTeamsAll" type="button" class="btn btn-warn">Copiar alerta para Teams</button>
-              <button id="btnExportCsv" type="button" class="btn">Exportar CSV</button>
-            </div>
-          </div>
-
-          <!-- Semáforo KPIs -->
-          <div id="kpiGrid" class="kpi-grid"></div>
-
-          <!-- Resumen por Auditor -->
-          <div class="sub-section">
-            <div class="sub-head">
-              <h3>Resumen por responsable (Auditor)</h3>
-              <span class="muted">Haz clic en un auditor para filtrar sus equipos o copia su recordatorio para Teams.</span>
-            </div>
-            <div id="auditorCards" class="auditor-grid"></div>
-          </div>
-
-          <!-- Tabla detallada Grado C y D -->
-          <div class="sub-section">
-            <div class="sub-head">
-              <h3>Detalle de equipos Grado C y D</h3>
-              <div class="table-toolbar">
-                <div id="statusFilterChips" class="chip-group"></div>
-                <select id="selectAuditorFilter" class="select-input" aria-label="Filtrar por auditor">
-                  <option value="">Todos los auditores</option>
-                </select>
-                <input id="inputSearch" type="search" class="input-search" placeholder="Buscar Unique, modelo o archivo…">
+        <!-- Cockpit de 2 columnas arriba: Tabla Dinámica (izq) + Verificación OneDrive (der) -->
+        <div class="cockpit-grid">
+          <!-- COLUMNA IZQUIERDA: Tabla dinámica estilo Excel -->
+          <section class="panel panel-pivot">
+            <div class="panel-head">
+              <div>
+                <h2>Tabla dinámica (correo)</h2>
+                <span class="sub-hint">Copia la tabla exacta de Excel para pegar con Ctrl+V</span>
+              </div>
+              <div class="panel-actions">
+                <button id="btnToggleAuditors" type="button" class="btn btn-sm">+ Auditores</button>
+                <button id="btnCopyPivotHtml" type="button" class="btn btn-primary btn-sm">Copiar tabla para correo</button>
               </div>
             </div>
-            <div class="table-scroll">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Estado</th>
-                    <th>Unique</th>
-                    <th>Grado</th>
-                    <th>Modelo / Daños</th>
-                    <th>Auditor (Excel)</th>
-                    <th>Evidencia en OneDrive</th>
-                    <th>Subido por (OneDrive)</th>
-                  </tr>
-                </thead>
-                <tbody id="detailTableBody"></tbody>
-              </table>
+
+            <div id="pivotTypeChips" class="chip-group chip-group-tight"></div>
+
+            <div class="pivot-stage">
+              <div id="pivotTableContainer"></div>
+            </div>
+            <div id="pivotCopyFeedback" class="inline-feedback" hidden></div>
+          </section>
+
+          <!-- COLUMNA DERECHA: Comprobación automática en OneDrive -->
+          <section class="panel panel-verify">
+            <div class="panel-head">
+              <div>
+                <h2>Comprobación OneDrive · Grado C y D</h2>
+                <div class="folder-line">
+                  <code id="targetFolderLabel">FOTOS DE AUDITORIA / —</code>
+                  <a id="linkOpenOneDrive" href="#" target="_blank" rel="noopener noreferrer" class="link-subtle">Abrir ↗</a>
+                </div>
+              </div>
+              <div class="panel-actions">
+                <button id="btnVerifyOneDrive" type="button" class="btn btn-primary btn-sm">Verificar OneDrive</button>
+                <button id="btnPickLocalFolder" type="button" class="btn btn-sm" title="Respaldo: leer nombres desde una carpeta local sincronizada">Local</button>
+              </div>
+            </div>
+
+            <!-- Animación integrada de comprobación en segundo plano (sin abrir ventanas encima) -->
+            <div id="scanAnimBox" class="scan-anim" hidden>
+              <div class="scan-radar" aria-hidden="true">
+                <span class="radar-ring"></span>
+                <span class="radar-ring radar-ring-2"></span>
+                <span class="radar-dot"></span>
+              </div>
+              <div class="scan-anim-info">
+                <strong id="scanAnimTitle">Comprobando carpeta en OneDrive…</strong>
+                <span id="scanAnimSub">Leyendo nombres y responsables en segundo plano sin descargar archivos</span>
+                <div class="scan-bar"><i id="scanAnimBar"></i></div>
+              </div>
+              <div class="scan-anim-actions">
+                <button id="btnFocusScanTab" type="button" class="btn btn-sm" hidden>Abrir OneDrive</button>
+                <button id="btnCancelScan" type="button" class="btn btn-sm">Cancelar</button>
+              </div>
+            </div>
+
+            <!-- Estado del último escaneo / aviso si carpeta vacía o no encontrada -->
+            <div id="oneDriveNotice" class="banner" hidden></div>
+
+            <!-- Mini-KPIs en 1 sola fila compacta -->
+            <div id="kpiGrid" class="kpi-strip"></div>
+
+            <!-- Resumen compacto por Auditor responsable -->
+            <div id="auditorSection" class="auditor-compact-wrap" hidden>
+              <div class="mini-title-row">
+                <span class="mini-title">Responsables (Auditor)</span>
+                <span id="scanMetaTime" class="mini-meta"></span>
+              </div>
+              <div id="auditorCards" class="auditor-list"></div>
+            </div>
+
+            <!-- Prompt ligero antes de escanear -->
+            <div id="preScanPrompt" class="prescan-hint">
+              Pulsa <strong>Verificar OneDrive</strong> para comprobar automáticamente los <strong id="preScanCount">0</strong> equipos Grado C y D en segundo plano (sin abrir otra ventana ni descargar fotos).
+            </div>
+          </section>
+        </div>
+
+        <!-- TABLA DETALLADA DE EQUIPOS GRADO C y D -->
+        <section id="detailSection" class="panel panel-detail" hidden>
+          <div class="detail-toolbar">
+            <div id="statusFilterChips" class="chip-group chip-group-tight"></div>
+            <div class="toolbar-right">
+              <select id="selectAuditorFilter" class="select-input" aria-label="Filtrar por auditor">
+                <option value="">Todos los auditores</option>
+              </select>
+              <input id="inputSearch" type="search" class="input-search" placeholder="Buscar Unique, modelo…">
+              <button id="btnCopyTeamsAll" type="button" class="btn btn-warn btn-sm">Alerta Teams</button>
+              <button id="btnExportCsv" type="button" class="btn btn-sm">CSV</button>
             </div>
           </div>
 
-          <!-- Avisos secundarios (Extras en OneDrive, Subcarpetas, Sin auditar) -->
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Estado</th>
+                  <th>Unique</th>
+                  <th>Grado</th>
+                  <th>Modelo / Daños</th>
+                  <th>Auditor (Excel)</th>
+                  <th>Evidencia OneDrive</th>
+                  <th>Subido por</th>
+                </tr>
+              </thead>
+              <tbody id="detailTableBody"></tbody>
+            </table>
+          </div>
+
           <div id="extraPanels" class="extra-panels"></div>
         </section>
       </div>
     </main>
 
-    <footer class="footer">
-      <span>Aut Super · EPC Global Solutions Perú · 100% local (0 descargas, 0 envíos externos)</span>
-      <span id="toastGlobal" class="toast-inline" hidden></span>
-    </footer>
+    <div id="toastGlobal" class="toast-float" hidden></div>
   </div>
 
   <script src="lib/xlsx-reader.js"></script>

@@ -7,13 +7,12 @@ Extensión de Google Chrome (**Manifest V3**, **100% local**, **0 llamadas de re
 1. **Importación de Excel de iinvision (`.xlsx` o `.csv`)**:
    - Soporta descargas de iinvision tanto en **español** (`Único`, `Proyecto`, `Condición`, `Auditor`, `Tipo de producto`) como en **inglés** (`Unique #`, `Project #`, `Condition`, `Auditor`, `Product Type`).
    - Selecciona automáticamente la hoja de datos incluso si el libro ya contiene una `Hoja1` dinámica.
-2. **Tabla dinámica lista para correo electrónico**:
+   - **Excluye automáticamente `BOS` y accesorios no relevantes** (`AC Adapter`, `Power Cord`, cables, etc.) tanto de la tabla dinámica como de la verificación C/D.
+2. **Tabla dinámica en formato nativo de Excel para correo electrónico**:
    - Genera al instante la tabla `Proyecto → Grado → Auditor` con filtro interactivo de **Tipo de producto**.
-   - Permite alternar entre **vista compacta (para correo)** y **vista expandida por auditor**.
-   - Incluye **Copiar imagen para correo** (PNG nítido estilo Excel al portapapeles para pegar directo con `Ctrl+V`), **Descargar PNG** y **Copiar tabla**.
-3. **Verificación de evidencias Grado C y D en OneDrive (sin descargar archivos)**:
-   - Abre la carpeta exacta del proyecto dentro del compartido `FOTOS DE AUDITORIA` (`epctech-my.sharepoint.com`).
-   - Recorre el listado virtualizado de OneDrive (`spgrid`) leyendo únicamente los **nombres de archivo** y la columna **`Modificado por`**, sin descargar fotos ni videos.
+   - **Copiar tabla para correo** copia el HTML nativo con formato exacto de tabla dinámica de Excel (colores `#4F81BD` / `#DCE6F1`, bordes y fuente `Calibri`), para pegar con `Ctrl+V` directamente en Outlook/Gmail como tabla editable (no imagen).
+3. **Verificación automática en OneDrive en segundo plano (sin abrir otra ventana ni descargar nada)**:
+   - Al pulsar **Verificar OneDrive**, muestra una animación de comprobación integrada en el mismo tablero mientras lee en segundo plano la carpeta exacta del proyecto (`FOTOS DE AUDITORIA/<Proyecto>`), recorriendo todo el listado virtualizado (`spgrid`) sin descargar fotos ni videos y cerrando automáticamente la pestaña temporal al terminar.
    - Agrupa múltiples fotos y/o videos de un mismo `Unique` de 11 dígitos como **1 solo equipo cubierto**.
    - Solo exige evidencia a equipos **auditados Grado C y Grado D**.
 4. **Alertas claras y seguimiento por responsable**:

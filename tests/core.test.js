@@ -12,33 +12,59 @@ const SAMPLE_ROWS_ES = [
   ['12007330015', '1200733', 'Ready to Transfer', 'PC - Notebook', 'THINKPAD T14', 'Grade D', 'Grade D', 'Andreu Zapata Oscco', 'Case - Cracked', 'CSI PERU', 'CLIENTE DEMO'],
   ['12007330019', '1200733', 'Ready to Transfer', 'PC - Notebook', 'THINKPAD T14', 'Grade C', 'Grade C', 'Luis Angel Espinoza Quispe', 'Case - Dent', 'CSI PERU', 'CLIENTE DEMO'],
   ['12007330034', '1200733', 'Received', 'AC Adapter', 'ADAPTER 65W', '', '', '', '', 'CSI PERU', 'CLIENTE DEMO'],
+  ['12007330035', '1200733', 'Ready to Transfer', 'BOS', 'BOS BOS', 'Grade C', 'Grade C', 'Andreu Zapata Oscco', '', 'CSI PERU', 'CLIENTE DEMO'],
 ];
 
-test('normalizeIinvisionRows detecta idioma español, grados C/D auditados y equipos sin auditar', () => {
+test('isExcludedProductType identifica BOS y accesorios no relevantes sin excluir equipos', () => {
+  assert.equal(Core.isExcludedProductType('BOS'), true);
+  assert.equal(Core.isExcludedProductType('AC Adapter'), true);
+  assert.equal(Core.isExcludedProductType('Power Cord'), true);
+  assert.equal(Core.isExcludedProductType('PC - Notebook'), false);
+  assert.equal(Core.isExcludedProductType('Desktop'), false);
+  assert.equal(Core.isExcludedProductType('Monitor'), false);
+});
+
+test('normalizeIinvisionRows detecta idioma español y excluye BOS/accesorios de exigencia C/D', () => {
   const ds = Core.normalizeIinvisionRows(SAMPLE_ROWS_ES);
   assert.equal(ds.language, 'es');
   assert.equal(ds.primaryProject, '1200733');
-  assert.equal(ds.items.length, 6);
+  assert.equal(ds.items.length, 7);
+  // 4 laptops C/D (el BOS con Grade C NO debe exigir evidencia)
   assert.equal(ds.items.filter((i) => i.requiresEvidence).length, 4);
-  assert.equal(ds.items.filter((i) => !i.isAudited).length, 1);
+  assert.equal(ds.items.filter((i) => i.isExcluded).length, 2);
 });
 
-test('buildPivotTable genera estructura Proyecto -> Grado -> Auditor y filtra por Tipo de producto', () => {
+test('buildPivotTable excluye BOS y accesorios por defecto y permite incluirlos explícitamente', () => {
   const ds = Core.normalizeIinvisionRows(SAMPLE_ROWS_ES);
-  const full = Core.buildPivotTable(ds.items);
-  assert.equal(full.grandTotal, 6);
-  assert.equal(full.projects[0].project, '1200733');
+  const pivot = Core.buildPivotTable(ds.items);
+  assert.equal(pivot.grandTotal, 5);
+  assert.equal(pivot.excludedCount, 2);
+  assert.equal(pivot.projects[0].project, '1200733');
   assert.deepEqual(
-    full.projects[0].grades.map((g) => [g.grade, g.total]),
-    [['Grade B', 1], ['Grade C', 3], ['Grade D', 1], ['(Sin grado)', 1]]
-  );
-
-  const onlyNotebooks = Core.buildPivotTable(ds.items, { productTypes: ['PC - Notebook'] });
-  assert.equal(onlyNotebooks.grandTotal, 5);
-  assert.deepEqual(
-    onlyNotebooks.projects[0].grades.map((g) => [g.grade, g.total]),
+    pivot.projects[0].grades.map((g) => [g.grade, g.total]),
     [['Grade B', 1], ['Grade C', 3], ['Grade D', 1]]
   );
+
+  // Si el usuario elige explícitamente incluir BOS
+  const withBos = Core.buildPivotTable(ds.items, { productTypes: ['PC - Notebook', 'BOS'] });
+  assert.equal(withBos.grandTotal, 6);
+});
+
+test('buildPivotEmailHtml genera tabla HTML nativa con estilos inline exactos de Excel', () => {
+  const ds = Core.normalizeIinvisionRows(SAMPLE_ROWS_ES);
+  const pivot = Core.buildPivotTable(ds.items);
+  const html = Core.buildPivotEmailHtml(pivot, { showAuditors: false });
+  assert.ok(html.includes('<table'));
+  assert.ok(html.includes('#4F81BD'));
+  assert.ok(html.includes('#DCE6F1'));
+  assert.ok(html.includes('Etiquetas de fila'));
+  assert.ok(html.includes('Cuenta de Único'));
+  assert.ok(html.includes('1200733'));
+  assert.ok(html.includes('Total general'));
+  assert.ok(!html.includes('Dario Gonzales'));
+
+  const htmlWithAud = Core.buildPivotEmailHtml(pivot, { showAuditors: true });
+  assert.ok(htmlWithAud.includes('Dario Gonzales'));
 });
 
 test('buildProjectFolderUrl y extractProjectIdFromUrl construyen y leen la carpeta exacta de SharePoint', () => {
@@ -55,22 +81,16 @@ test('namesMatch tolera segundos nombres, tildes y truncamiento leve del apellid
   assert.equal(Core.namesMatch('Dario Gonzales', 'Luis Angel Espinoza Quispe'), false);
 });
 
-test('reconcileEvidence agrupa múltiples fotos/videos por Unique, avisa otro usuario y alerta faltantes', () => {
+test('reconcileEvidence agrupa múltiples fotos/videos por Unique, excluye BOS, avisa otro usuario y alerta faltantes', () => {
   const ds = Core.normalizeIinvisionRows(SAMPLE_ROWS_ES);
   const onedriveEntries = [
-    // 12007330001: 2 fotos + 1 video del mismo Unique -> cuenta como 1 cubierto OK
     { name: '12007330001 Keyboard - Major Wear.JPEG', uploader: 'Dario Gonzales', isFolder: false },
     { name: '12007330001 Keyboard 2.jpg', uploader: 'Dario Gonzales', isFolder: false },
     { name: '12007330001 prueba.mp4', uploader: 'Dario Gonzales', isFolder: false },
-    // 12007330008: subido por otra persona (Dario en vez de Luis Angel) -> cubierto con aviso
     { name: '12007330008 Display - Major Keyboard Impressions.jpg', uploader: 'Dario Gonzales', isFolder: false },
-    // 12007330015: subido por Andreu Jesus Zapata Oscco (coincide con Andreu Zapata Oscco) -> OK
     { name: '12007330015 Case - Cracked.jpg', uploader: 'Andreu Jesus Zapata Oscco', isFolder: false },
-    // 12007330002: es Grade B en el Excel -> aparece como extra
     { name: '12007330002 foto extra.jpg', uploader: 'Dario Gonzales', isFolder: false },
-    // Archivo sin Unique de 11 dígitos
     { name: 'IMG_9981.jpg', uploader: 'Dario Gonzales', isFolder: false },
-    // Subcarpeta inesperada
     { name: 'Fotos aparte', uploader: 'Luis Angel Espinoza Quispe', isFolder: true },
   ];
 
@@ -80,6 +100,8 @@ test('reconcileEvidence agrupa múltiples fotos/videos por Unique, avisa otro us
   assert.equal(rec.summary.okCount, 2);
   assert.equal(rec.summary.otherUploaderCount, 1);
   assert.equal(rec.summary.missingCount, 1);
+  assert.equal(rec.summary.excludedCount, 2);
+  assert.equal(rec.summary.unauditedCount, 0);
   assert.equal(rec.missing[0].unique, '12007330019');
   assert.equal(rec.missing[0].auditor, 'Luis Angel Espinoza Quispe');
 
@@ -92,7 +114,6 @@ test('reconcileEvidence agrupa múltiples fotos/videos por Unique, avisa otro us
   assert.equal(rec.extraInOneDrive[0].unique, '12007330002');
   assert.equal(rec.unnamedFiles.length, 1);
   assert.equal(rec.subfolders.length, 1);
-  assert.equal(rec.unauditedItems.length, 1);
 
   const msg = Core.buildTeamsAlertMessage(rec);
   assert.ok(msg.includes('12007330019'));
