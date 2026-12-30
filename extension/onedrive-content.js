@@ -134,12 +134,13 @@
   let ui = null;
 
   function buildUi() {
+    if (ui) return ui;
     const badge = h('span', { class: 'as-pill-badge' }, '');
-    const pillText = h('span', {}, 'Aut Super');
+    const pillText = h('span', {}, 'Control de Cierre');
     const pill = h('button', { type: 'button', class: 'as-pill', translate: 'no' }, logoSvg(), pillText, badge);
 
-    const toastTitle = h('strong', {}, 'Aut Super — OneDrive');
-    const toastSub = h('span', {}, 'Listo para verificar evidencias');
+    const toastTitle = h('strong', {}, 'Control de Cierre — OneDrive');
+    const toastSub = h('span', {}, 'Verificando evidencias Grado C y D');
     const toastMsg = h('p', { class: 'as-toast-msg' }, 'Lee nombres y responsables del listado actual sin descargar archivos.');
     const barFill = h('i', {});
     const bar = h('div', { class: 'as-toast-bar' }, barFill);
@@ -172,6 +173,7 @@
 
     ui = { dock, pill, pillText, badge, toast, toastTitle, toastSub, toastMsg, barFill, btnScan, btnOpen };
     refreshBadge();
+    return ui;
   }
 
   function refreshBadge() {
@@ -220,6 +222,7 @@
     if (scanning) return;
     scanning = true;
     const proj = targetProject || detectCurrentProjectId() || 'CARPETA';
+    buildUi();
 
     ui.toast.hidden = false;
     ui.pill.classList.remove('as-ok', 'as-warn');
@@ -307,7 +310,7 @@
       } else {
         ui.pill.classList.add('as-ok');
         ui.pillText.textContent = `Listo · ${result.items.length}`;
-        ui.toastMsg.textContent = `✓ ${result.items.length} elementos leídos y enviados a Aut Super (sin descargas).`;
+        ui.toastMsg.textContent = `✓ ${result.items.length} elementos leídos y enviados al tablero (sin descargas).`;
       }
     } catch (err) {
       ui.pill.classList.remove('as-busy');
@@ -321,42 +324,30 @@
   }
 
   /**
-   * Comprueba si el tablero solicitó una verificación automática para la carpeta abierta.
+   * Comprueba si ESTA pestaña exacta fue abierta por el tablero para escanear un proyecto.
+   * En las pestañas normales de OneDrive que abre el usuario, no se muestra ningún botón flotante.
    */
   async function checkPendingScan() {
     if (scanning) return;
-    const data = await chrome.storage.local.get([PENDING_KEY]);
-    const pending = data && data[PENDING_KEY];
-    if (!pending || !pending.projectId) return;
-    if (Date.now() - (pending.requestedAt || 0) > PENDING_TTL_MS) {
-      await chrome.storage.local.remove(PENDING_KEY);
-      return;
-    }
-
-    const currentProj = detectCurrentProjectId();
-    // Si estamos en la carpeta solicitada (o SharePoint mostró error/404 para esa URL con id=.../<projectId>)
-    const urlMentionsProject = location.href.includes(pending.projectId);
-    if (currentProj === pending.projectId || urlMentionsProject) {
-      await runScan(pending.projectId, true);
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'CHECK_ONEDRIVE_JOB' });
+      if (res && res.active && res.projectId) {
+        await runScan(res.projectId, true);
+      }
+    } catch (_) {
+      // Uso manual normal de OneDrive: no mostrar nada
     }
   }
 
-  buildUi();
   checkPendingScan();
 
-  // Escuchar cambios de URL SPA dentro de SharePoint y nuevas solicitudes desde el tablero
+  // Si la pestaña asignada terminó login SSO y aterrizó en la carpeta por SPA, retomar el escaneo
   setInterval(() => {
-    if (document.hidden) return;
+    if (document.hidden || scanning) return;
     if (location.href !== lastUrl) {
       lastUrl = location.href;
-      refreshBadge();
+      if (ui) refreshBadge();
       checkPendingScan();
     }
   }, 900);
-
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes[PENDING_KEY] && changes[PENDING_KEY].newValue) {
-      checkPendingScan();
-    }
-  });
 })();

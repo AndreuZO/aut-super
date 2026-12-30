@@ -426,7 +426,7 @@
       el.quickReviewForm.hidden = true;
       el.btnPickExcelTop.hidden = true;
       el.btnClearData.hidden = true;
-      el.heroSubtitle.textContent = 'Cierre de proyectos · Tabla dinámica y comprobación de fotos en OneDrive';
+      el.heroSubtitle.textContent = 'Auditoría iinvision · Tabla dinámica y verificación de fotos en OneDrive';
       el.emptyState.hidden = false;
       el.workspace.hidden = true;
       return;

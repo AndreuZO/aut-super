@@ -43,60 +43,63 @@
     return wrap;
   }
 
-  // ---------- Píldora + Toast KIPUGIA ----------
-  const pillText = h('span', {}, 'Aut Super');
-  const pillBadge = h('span', { class: 'as-pill-badge' }, 'Cierre C/D');
-  const pill = h(
-    'button',
-    {
-      type: 'button',
-      class: 'as-pill',
-      title: 'Abrir Aut Super — Tabla dinámica y verificador de evidencias Grado C/D',
-    },
-    logoSvg(),
-    pillText,
-    pillBadge
-  );
-
-  const toastTitle = h('strong', {}, 'Aut Super — iinvision');
-  const toastSub = h('span', {}, 'Extracción automática');
-  const toastMsg = h('p', { class: 'as-toast-msg' }, 'Preparando búsqueda del proyecto…');
-  const barFill = h('i', {});
-  const bar = h('div', { class: 'as-toast-bar' }, barFill);
-  const btnCancel = h('button', { type: 'button', class: 'as-btn' }, 'Cancelar');
-  const btnCloseToast = h('button', { type: 'button', class: 'as-toast-x', title: 'Ocultar' }, '×');
-
-  const toast = h(
-    'div',
-    { class: 'as-toast', hidden: true, translate: 'no' },
-    h('div', { class: 'as-toast-head' }, logoSvg(), h('div', { class: 'as-toast-title' }, toastTitle, toastSub), btnCloseToast),
-    h('div', { class: 'as-toast-body' }, toastMsg, bar, h('div', { class: 'as-toast-actions' }, btnCancel))
-  );
-
-  const dock = h('div', { class: 'as-dock', translate: 'no' }, toast, pill);
-  document.body.append(dock);
-
+  // ---------- Píldora + Toast KIPUGIA (solo se muestra cuando está analizando) ----------
+  let ui = null;
   let running = false;
   let cancelled = false;
   let activeToken = '';
 
-  pill.addEventListener('click', () => {
-    if (running) {
+  function ensureUi() {
+    if (ui) return ui;
+    const pillText = h('span', {}, 'Control de Cierre');
+    const pillBadge = h('span', { class: 'as-pill-badge' }, 'iinvision');
+    const pill = h(
+      'button',
+      {
+        type: 'button',
+        class: 'as-pill',
+        title: 'Control de Cierre — Extrayendo proyecto desde iinvision',
+      },
+      logoSvg(),
+      pillText,
+      pillBadge
+    );
+
+    const toastTitle = h('strong', {}, 'Control de Cierre — iinvision');
+    const toastSub = h('span', {}, 'Extracción automática');
+    const toastMsg = h('p', { class: 'as-toast-msg' }, 'Preparando búsqueda del proyecto…');
+    const barFill = h('i', {});
+    const bar = h('div', { class: 'as-toast-bar' }, barFill);
+    const btnCancel = h('button', { type: 'button', class: 'as-btn' }, 'Cancelar');
+    const btnCloseToast = h('button', { type: 'button', class: 'as-toast-x', title: 'Ocultar' }, '×');
+
+    const toast = h(
+      'div',
+      { class: 'as-toast', hidden: true, translate: 'no' },
+      h('div', { class: 'as-toast-head' }, logoSvg(), h('div', { class: 'as-toast-title' }, toastTitle, toastSub), btnCloseToast),
+      h('div', { class: 'as-toast-body' }, toastMsg, bar, h('div', { class: 'as-toast-actions' }, btnCancel))
+    );
+
+    const dock = h('div', { class: 'as-dock', translate: 'no' }, toast, pill);
+    document.body.append(dock);
+
+    pill.addEventListener('click', () => {
       toast.hidden = !toast.hidden;
-    } else {
-      chrome.runtime.sendMessage({ type: 'OPEN_DASHBOARD' });
-    }
-  });
+    });
 
-  btnCloseToast.addEventListener('click', () => {
-    toast.hidden = true;
-  });
+    btnCloseToast.addEventListener('click', () => {
+      toast.hidden = true;
+    });
 
-  btnCancel.addEventListener('click', () => {
-    cancelled = true;
-    disarmBridge(activeToken);
-    chrome.runtime.sendMessage({ type: 'CANCEL_IINVISION_REVIEW' });
-  });
+    btnCancel.addEventListener('click', () => {
+      cancelled = true;
+      disarmBridge(activeToken);
+      chrome.runtime.sendMessage({ type: 'CANCEL_IINVISION_REVIEW' });
+    });
+
+    ui = { dock, pill, pillText, pillBadge, toast, toastTitle, toastSub, toastMsg, barFill };
+    return ui;
+  }
 
   // ---------- Comunicación segura con el puente MAIN (iinvision-export-bridge.js) ----------
   function disarmBridge(token) {
@@ -175,9 +178,10 @@
   }
 
   async function reportProgress(projectId, phase, detail, pct) {
-    toastSub.textContent = `Proyecto ${projectId}`;
-    toastMsg.textContent = detail;
-    barFill.style.width = `${Math.max(8, Math.min(100, pct || 15))}%`;
+    const u = ensureUi();
+    u.toastSub.textContent = `Proyecto ${projectId}`;
+    u.toastMsg.textContent = detail;
+    u.barFill.style.width = `${Math.max(8, Math.min(100, pct || 15))}%`;
     try {
       await chrome.storage.local.set({
         [PROGRESS_KEY]: {
@@ -351,11 +355,12 @@
     running = true;
     cancelled = false;
 
-    toast.hidden = false;
-    pill.classList.remove('as-ok', 'as-warn');
-    pill.classList.add('as-busy');
-    pillText.textContent = 'Extrayendo…';
-    pillBadge.textContent = projectId;
+    const u = ensureUi();
+    u.toast.hidden = false;
+    u.pill.classList.remove('as-ok', 'as-warn');
+    u.pill.classList.add('as-busy');
+    u.pillText.textContent = 'Extrayendo…';
+    u.pillBadge.textContent = projectId;
 
     try {
       await reportProgress(projectId, 'waiting_ui', `Abriendo buscador de iinvision para el proyecto ${projectId}…`, 18);
@@ -364,9 +369,9 @@
       if (uiState.status === 'cancelled') return;
 
       if (uiState.status === 'login_required') {
-        pill.classList.remove('as-busy');
-        pill.classList.add('as-warn');
-        pillText.textContent = 'Inicia sesión';
+        u.pill.classList.remove('as-busy');
+        u.pill.classList.add('as-warn');
+        u.pillText.textContent = 'Inicia sesión';
         await reportProgress(
           projectId,
           'login_required',
@@ -392,9 +397,9 @@
       if (searchRes.status === 'cancelled') return;
 
       if (searchRes.status === 'login_required') {
-        pill.classList.remove('as-busy');
-        pill.classList.add('as-warn');
-        pillText.textContent = 'Inicia sesión';
+        u.pill.classList.remove('as-busy');
+        u.pill.classList.add('as-warn');
+        u.pillText.textContent = 'Inicia sesión';
         await reportProgress(
           projectId,
           'login_required',
@@ -473,10 +478,10 @@
         throw new Error('El archivo Excel capturado desde iinvision llegó vacío.');
       }
 
-      pill.classList.remove('as-busy');
-      pill.classList.add('as-ok');
-      pillText.textContent = 'Excel listo';
-      await reportProgress(projectId, 'done', `Excel capturado (${totalFound} equipos). Volviendo a Aut Super…`, 96);
+      u.pill.classList.remove('as-busy');
+      u.pill.classList.add('as-ok');
+      u.pillText.textContent = 'Excel listo';
+      await reportProgress(projectId, 'done', `Excel capturado (${totalFound} equipos). Volviendo al tablero…`, 96);
 
       await finishJob(projectId, {
         ok: true,
@@ -486,11 +491,11 @@
       });
     } catch (err) {
       if (cancelled) return;
-      pill.classList.remove('as-busy');
-      pill.classList.add('as-warn');
-      pillText.textContent = 'Aviso';
+      u.pill.classList.remove('as-busy');
+      u.pill.classList.add('as-warn');
+      u.pillText.textContent = 'Aviso';
       const errMsg = err && err.message ? err.message : String(err);
-      toastMsg.textContent = errMsg;
+      u.toastMsg.textContent = errMsg;
       await finishJob(projectId, {
         ok: false,
         error: errMsg,

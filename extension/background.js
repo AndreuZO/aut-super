@@ -275,6 +275,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === 'CHECK_ONEDRIVE_JOB') {
+    const tabId = sender && sender.tab ? sender.tab.id : null;
+    (async () => {
+      if (tabId == null) return { active: false };
+      const data = await chrome.storage.local.get([PENDING_KEY]);
+      const pending = data && data[PENDING_KEY];
+      if (!pending || pending.backgroundTabId !== tabId) return { active: false };
+      if (Date.now() - (pending.requestedAt || 0) > 3 * 60 * 1000) {
+        await chrome.storage.local.remove([PENDING_KEY, PROGRESS_KEY]);
+        return { active: false };
+      }
+      return { active: true, projectId: pending.projectId };
+    })()
+      .then((res) => sendResponse(res))
+      .catch(() => sendResponse({ active: false }));
+    return true;
+  }
+
   if (msg.type === 'WAKE_SCAN_TAB') {
     despertarPestanaEscaneo().then((res) => sendResponse(res));
     return true;
