@@ -135,10 +135,10 @@
   function buildUi() {
     if (ui) return ui;
     const badge = h('span', { class: 'as-pill-badge' }, '');
-    const pillText = h('span', {}, 'Control de Cierre');
+    const pillText = h('span', {}, 'Control cierre de Proyectos');
     const pill = h('button', { type: 'button', class: 'as-pill', translate: 'no' }, logoSvg(), pillText, badge);
 
-    const toastTitle = h('strong', {}, 'Control de Cierre — OneDrive');
+    const toastTitle = h('strong', {}, 'Control cierre de Proyectos — OneDrive');
     const toastSub = h('span', {}, 'Verificando evidencias Grado C y D');
     const toastMsg = h('p', { class: 'as-toast-msg' }, 'Lee nombres y responsables del listado actual sin descargar archivos.');
     const barFill = h('i', {});

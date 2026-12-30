@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-title Instalador - Control de Cierre (EPC Peru)
+title Instalador - Control cierre de Proyectos (EPC Peru)
 
 set "SRC=%~dp0extension"
 set "DEST=%LOCALAPPDATA%\Aut-Super\extension"
@@ -9,7 +9,7 @@ set "IS_UPDATE=0"
 
 echo.
 echo ============================================================
-echo   Control de Cierre - EPC Peru (Instalador local)
+echo   Control cierre de Proyectos - EPC Peru (Instalador local)
 echo ============================================================
 echo.
 
@@ -70,7 +70,7 @@ echo.
 if "%IS_UPDATE%"=="1" (
   echo --- ACTUALIZACION LISTA ---
   echo 1. En la ventana de Chrome ^(chrome://extensions^) pulsa el icono
-  echo    de recargar ^(circulo con flecha^) en "Control de Cierre".
+  echo    de recargar ^(circulo con flecha^) en "Control cierre de Proyectos".
   echo 2. Recarga tus pestanas abiertas de iinvision y OneDrive ^(F5^).
 ) else (
   echo --- PRIMERA INSTALACION ^(3 pasos rapidos^) ---

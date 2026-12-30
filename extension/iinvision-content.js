@@ -51,21 +51,21 @@
 
   function ensureUi() {
     if (ui) return ui;
-    const pillText = h('span', {}, 'Control de Cierre');
+    const pillText = h('span', {}, 'Control cierre de Proyectos');
     const pillBadge = h('span', { class: 'as-pill-badge' }, 'iinvision');
     const pill = h(
       'button',
       {
         type: 'button',
         class: 'as-pill',
-        title: 'Control de Cierre — Extrayendo proyecto desde iinvision',
+        title: 'Control cierre de Proyectos — Extrayendo proyecto desde iinvision',
       },
       logoSvg(),
       pillText,
       pillBadge
     );
 
-    const toastTitle = h('strong', {}, 'Control de Cierre — iinvision');
+    const toastTitle = h('strong', {}, 'Control cierre de Proyectos — iinvision');
     const toastSub = h('span', {}, 'Extracción automática');
     const toastMsg = h('p', { class: 'as-toast-msg' }, 'Preparando búsqueda del proyecto…');
     const barFill = h('i', {});
