@@ -9,12 +9,15 @@
   const Core = window.AutSuperCore;
 
   const STORAGE_BASE_URL = 'autSuperBaseUrl';
+  const STORAGE_TEAMS_DIR = 'autSuperTeamsDirectory';
   const PROGRESS_KEY = 'autSuperScanProgress';
   const SCANS_KEY = 'autSuperScans';
   const LAST_SCAN_KEY = 'autSuperLastScan';
 
   const state = {
     baseUrl: Core.DEFAULT_ONEDRIVE_BASE_URL,
+    teamsDirectory: { ...Core.DEFAULT_TEAMS_DIRECTORY },
+    pendingTeamsModal: null,
     fileName: '',
     sheetName: '',
     rawRows: null,
@@ -46,6 +49,10 @@
     btnSaveConfig: $('btnSaveConfig'),
     btnRestoreConfig: $('btnRestoreConfig'),
     btnPickLocalFolder: $('btnPickLocalFolder'),
+    inputTeamsAuditor: $('inputTeamsAuditor'),
+    inputTeamsEmail: $('inputTeamsEmail'),
+    btnAddTeamsUser: $('btnAddTeamsUser'),
+    teamsDirList: $('teamsDirList'),
 
     fileExcel: $('fileExcel'),
     fileLocalFolder: $('fileLocalFolder'),
@@ -98,6 +105,14 @@
     btnExportCsv: $('btnExportCsv'),
     detailTableBody: $('detailTableBody'),
     extraPanels: $('extraPanels'),
+    teamsModal: $('teamsModal'),
+    teamsModalTitle: $('teamsModalTitle'),
+    teamsModalDesc: $('teamsModalDesc'),
+    inputTeamsModalEmail: $('inputTeamsModalEmail'),
+    teamsModalError: $('teamsModalError'),
+    btnTeamsModalClose: $('btnTeamsModalClose'),
+    btnTeamsModalCopyOnly: $('btnTeamsModalCopyOnly'),
+    btnTeamsModalSave: $('btnTeamsModalSave'),
     toastGlobal: $('toastGlobal'),
   };
 
@@ -657,15 +672,19 @@
       el.auditorCards.innerHTML = rec.byAuditor
         .map((a) => {
           const miss = a.missing > 0;
+          const mappedEmail = Core.lookupAuditorTeamsUser(a.auditor, state.teamsDirectory);
+          const btnTitle = mappedEmail
+            ? `Abrir chat de ${a.auditor} (${mappedEmail}) en Teams con el aviso listo`
+            : `Vincular chat de Teams de ${a.auditor} y abrir con el aviso listo`;
           return (
             `<div class="auditor-row ${miss ? 'has-missing' : ''}">` +
               `<span class="auditor-name" data-filter-aud="${escapeHtml(a.auditor)}" title="Filtrar por ${escapeHtml(a.auditor)}">${escapeHtml(a.auditor)}</span>` +
               `<div class="progress-track"><div class="progress-fill ${miss ? 'has-missing' : ''}" style="width:${a.completionPct}%"></div></div>` +
               `<span class="auditor-count ${miss ? 'count-miss' : 'count-ok'}">${miss ? `Faltan ${a.missing}` : 'Completo ✓'}</span>` +
               (miss
-                ? `<button type="button" class="btn btn-teams btn-xs" data-teams-aud="${escapeHtml(a.auditor)}" title="Copiar mensaje con los faltantes de ${escapeHtml(a.auditor)} para pegar en Teams">` +
+                ? `<button type="button" class="btn btn-teams btn-xs" data-teams-aud="${escapeHtml(a.auditor)}" title="${escapeHtml(btnTitle)}">` +
                     `<svg class="ic" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2.5" y="4" width="13" height="16" rx="2.5" fill="rgba(255,255,255,.2)" stroke="currentColor" stroke-width="1.8"/><path d="M6.5 9h5M9 9v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="18.5" cy="9.5" r="2.2" fill="currentColor"/><path d="M16 14h4a2 2 0 0 1 2 2v2.5a1.5 1.5 0 0 1-1.5 1.5H16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>` +
-                    `<span>Copiar para Teams</span>` +
+                    `<span>Abrir en Teams</span>` +
                   `</button>`
                 : `<button type="button" class="btn btn-xs" data-filter-aud="${escapeHtml(a.auditor)}">Ver</button>`) +
             `</div>`
@@ -685,7 +704,7 @@
       el.auditorCards.querySelectorAll('[data-teams-aud]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const aud = btn.getAttribute('data-teams-aud');
-          await copyText(Core.buildTeamsAlertMessage(rec, aud), `Aviso de ${aud} copiado para Teams`);
+          await openAuditorInTeams(rec, aud);
         });
       });
     }
@@ -1090,6 +1109,154 @@
     showToast('Archivo CSV descargado');
   });
 
+  // ---------- Directorio de Teams y apertura con enlace oficial ----------
+  function renderTeamsDirectory() {
+    const entries = Object.entries(state.teamsDirectory || {}).sort((a, b) => a[0].localeCompare(b[0], 'es'));
+    if (!entries.length) {
+      el.teamsDirList.innerHTML = '<span class="muted" style="font-size:12px;">Aún no hay usuarios guardados.</span>';
+      return;
+    }
+    el.teamsDirList.innerHTML = entries
+      .map(
+        ([name, email]) =>
+          `<div class="teams-dir-chip">` +
+            `<strong>${escapeHtml(name)}</strong>` +
+            `<span>${escapeHtml(email)}</span>` +
+            `<button type="button" class="teams-dir-del" data-del-teams="${escapeHtml(name)}" title="Quitar a ${escapeHtml(name)}">×</button>` +
+          `</div>`
+      )
+      .join('');
+
+    el.teamsDirList.querySelectorAll('[data-del-teams]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const key = btn.getAttribute('data-del-teams');
+        delete state.teamsDirectory[key];
+        await storageSet({ [STORAGE_TEAMS_DIR]: state.teamsDirectory });
+        renderTeamsDirectory();
+        if (state.reconciliation) renderVerificationPanel();
+        showToast(`Se quitó a ${key} del directorio`);
+      });
+    });
+  }
+
+  async function saveTeamsUser(name, email) {
+    const cleanName = String(name || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanName || !Core.isValidTeamsUser(cleanEmail)) return false;
+    state.teamsDirectory[cleanName] = cleanEmail;
+    await storageSet({ [STORAGE_TEAMS_DIR]: state.teamsDirectory });
+    renderTeamsDirectory();
+    if (state.reconciliation) renderVerificationPanel();
+    return true;
+  }
+
+  function launchOfficialTeamsChat(auditorName, userEmail, fullMessage) {
+    const link = Core.buildTeamsChatDeepLink(userEmail, fullMessage);
+    if (!link) return false;
+    window.open(link.url, '_blank', 'noopener,noreferrer');
+    if (link.truncated) {
+      showToast(`Abriendo Teams (${auditorName}) — lista completa también copiada al portapapeles`);
+    } else {
+      showToast(`Abriendo chat de ${auditorName} en Teams`);
+    }
+    return true;
+  }
+
+  function closeTeamsModal() {
+    el.teamsModal.hidden = true;
+    el.teamsModalError.hidden = true;
+    state.pendingTeamsModal = null;
+  }
+
+  function openTeamsLinkModal(auditorName, fullMessage) {
+    state.pendingTeamsModal = { auditorName, fullMessage };
+    el.teamsModalTitle.textContent = `Vincular Teams — ${auditorName}`;
+    el.teamsModalDesc.innerHTML =
+      `Ingresa el usuario de <strong>Chat</strong> de <strong>${escapeHtml(auditorName)}</strong> (ej. <code>dariog@sa.epctech.com</code>). ` +
+      `Se guardará para abrir su chat directo siempre con un clic.`;
+    el.inputTeamsModalEmail.value = '';
+    el.teamsModalError.hidden = true;
+    el.teamsModal.hidden = false;
+    setTimeout(() => el.inputTeamsModalEmail.focus(), 30);
+  }
+
+  async function openAuditorInTeams(rec, auditorName) {
+    const fullMessage = Core.buildTeamsAlertMessage(rec, auditorName);
+    // Copiar siempre al portapapeles como respaldo (útil si la lista es muy larga)
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(fullMessage);
+      }
+    } catch (_) {
+      // continuar con la apertura de Teams
+    }
+
+    const mappedEmail = Core.lookupAuditorTeamsUser(auditorName, state.teamsDirectory);
+    if (mappedEmail) {
+      launchOfficialTeamsChat(auditorName, mappedEmail, fullMessage);
+      return;
+    }
+    openTeamsLinkModal(auditorName, fullMessage);
+  }
+
+  el.btnAddTeamsUser.addEventListener('click', async () => {
+    const name = el.inputTeamsAuditor.value.trim();
+    const email = el.inputTeamsEmail.value.trim();
+    if (!name) {
+      showToast('Escribe el nombre del auditor como aparece en el Excel');
+      el.inputTeamsAuditor.focus();
+      return;
+    }
+    if (!Core.isValidTeamsUser(email)) {
+      showToast('Ingresa un usuario de Chat válido (ej. dariog@sa.epctech.com)');
+      el.inputTeamsEmail.focus();
+      return;
+    }
+    await saveTeamsUser(name, email);
+    el.inputTeamsAuditor.value = '';
+    el.inputTeamsEmail.value = '';
+    showToast(`✓ ${name} vinculado a ${email.toLowerCase()}`);
+  });
+
+  el.btnTeamsModalClose.addEventListener('click', closeTeamsModal);
+  el.teamsModal.addEventListener('click', (e) => {
+    if (e.target === el.teamsModal) closeTeamsModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !el.teamsModal.hidden) closeTeamsModal();
+  });
+
+  el.btnTeamsModalCopyOnly.addEventListener('click', async () => {
+    const pending = state.pendingTeamsModal;
+    closeTeamsModal();
+    if (pending) {
+      await copyText(pending.fullMessage, `Aviso de ${pending.auditorName} copiado para Teams`);
+    }
+  });
+
+  async function submitTeamsModal() {
+    const pending = state.pendingTeamsModal;
+    if (!pending) return;
+    const email = el.inputTeamsModalEmail.value.trim();
+    if (!Core.isValidTeamsUser(email)) {
+      el.teamsModalError.textContent = 'Ingresa un correo de Chat válido (ej. dariog@sa.epctech.com).';
+      el.teamsModalError.hidden = false;
+      el.inputTeamsModalEmail.focus();
+      return;
+    }
+    await saveTeamsUser(pending.auditorName, email);
+    closeTeamsModal();
+    launchOfficialTeamsChat(pending.auditorName, email, pending.fullMessage);
+  }
+
+  el.btnTeamsModalSave.addEventListener('click', submitTeamsModal);
+  el.inputTeamsModalEmail.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitTeamsModal();
+    }
+  });
+
   function applyIncomingScan(incoming) {
     if (!incoming || !state.dataset) return false;
     const proj = state.dataset.primaryProject;
@@ -1133,11 +1300,15 @@
 
   // ---------- Inicialización ----------
   (async function init() {
-    const saved = await storageGet([STORAGE_BASE_URL]);
+    const saved = await storageGet([STORAGE_BASE_URL, STORAGE_TEAMS_DIR]);
     if (saved && saved[STORAGE_BASE_URL]) {
       state.baseUrl = saved[STORAGE_BASE_URL];
     }
+    if (saved && saved[STORAGE_TEAMS_DIR] && typeof saved[STORAGE_TEAMS_DIR] === 'object') {
+      state.teamsDirectory = { ...saved[STORAGE_TEAMS_DIR] };
+    }
     el.inputBaseUrl.value = state.baseUrl;
+    renderTeamsDirectory();
     renderAll();
   })();
 })();

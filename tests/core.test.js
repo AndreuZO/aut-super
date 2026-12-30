@@ -199,3 +199,37 @@ test('reconcileEvidence explica discrepancia de carpeta (ej. 95 en OneDrive = 91
     ['11955810235', '11955810264', '11955810274', '11955810285']
   );
 });
+
+test('lookupAuditorTeamsUser y buildTeamsChatDeepLink generan enlaces oficiales de Teams y protegen listas largas (55+)', () => {
+  const dir = { ...Core.DEFAULT_TEAMS_DIRECTORY };
+  assert.equal(Core.isValidTeamsUser('dariog@sa.epctech.com'), true);
+  assert.equal(Core.isValidTeamsUser('no-es-correo'), false);
+  assert.equal(Core.lookupAuditorTeamsUser('Dario Gonzales', dir), 'dariog@sa.epctech.com');
+  assert.equal(Core.lookupAuditorTeamsUser('Darío Gonzáles', dir), 'dariog@sa.epctech.com');
+  assert.equal(Core.lookupAuditorTeamsUser('Luis Angel Espinoza Quispe', dir), '');
+
+  // Mensaje corto: sin recorte
+  const shortLink = Core.buildTeamsChatDeepLink(
+    'dariog@sa.epctech.com',
+    'Hola Dario, faltan 2 fotos:\n- 11955810001 (Grade C)\n- 11955810002 (Grade D)'
+  );
+  assert.ok(shortLink);
+  assert.ok(shortLink.url.startsWith('https://teams.microsoft.com/l/chat/0/0?users=dariog%40sa.epctech.com&message='));
+  assert.equal(shortLink.truncated, false);
+
+  // Mensaje largo (55 Uniques): recorta por línea completa sin romper URL ni cortar un Unique
+  const longLines = ['Hola Dario, faltan 55 fotos del proyecto 1195581:'];
+  for (let i = 1; i <= 55; i++) {
+    longLines.push(`- 1195581${String(i).padStart(4, '0')} (Grade C) — Latitude 5420`);
+  }
+  const longMsg = longLines.join('\n');
+  const longLink = Core.buildTeamsChatDeepLink('dariog@sa.epctech.com', longMsg);
+  assert.ok(longLink);
+  assert.equal(longLink.truncated, true);
+  assert.equal(longLink.fullMessage, longMsg);
+  assert.ok(longLink.url.length < 2000, `URL debe mantenerse segura (<2000 chars), fue ${longLink.url.length}`);
+  assert.ok(longLink.sentMessage.includes('Ctrl+V'));
+
+  // Correo inválido devuelve null
+  assert.equal(Core.buildTeamsChatDeepLink('invalido', 'Hola'), null);
+});

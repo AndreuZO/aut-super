@@ -884,8 +884,95 @@
     return lines.join('\r\n');
   }
 
+  const DEFAULT_TEAMS_DIRECTORY = {
+    'Dario Gonzales': 'dariog@sa.epctech.com',
+  };
+  const TEAMS_CHAT_BASE_URL = 'https://teams.microsoft.com/l/chat/0/0';
+  const RE_TEAMS_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  /**
+   * Valida si un texto tiene formato de usuario/correo de chat de Teams (UPN, ej. dariog@sa.epctech.com).
+   * @param {string} email
+   * @returns {boolean}
+   */
+  function isValidTeamsUser(email) {
+    return RE_TEAMS_EMAIL.test(String(email || '').trim());
+  }
+
+  /**
+   * Busca el usuario de Chat de Teams (@sa.epctech.com) para un auditor usando coincidencia exacta o namesMatch().
+   * @param {string} auditorName
+   * @param {Record<string, string>} directory
+   * @returns {string}
+   */
+  function lookupAuditorTeamsUser(auditorName, directory) {
+    if (!auditorName || !directory || typeof directory !== 'object') return '';
+    const normTarget = normalizeText(auditorName);
+    if (!normTarget) return '';
+
+    for (const [k, v] of Object.entries(directory)) {
+      if (normalizeText(k) === normTarget && isValidTeamsUser(v)) {
+        return String(v).trim().toLowerCase();
+      }
+    }
+    for (const [k, v] of Object.entries(directory)) {
+      if (namesMatch(auditorName, k) && isValidTeamsUser(v)) {
+        return String(v).trim().toLowerCase();
+      }
+    }
+    return '';
+  }
+
+  /**
+   * Construye el enlace oficial de Microsoft Teams (https://teams.microsoft.com/l/chat/0/0?users=...&message=...)
+   * recortando limpiamente por líneas si el mensaje supera el límite seguro de URL (sin cortar códigos Unique).
+   * @param {string} userEmail Usuario de Chat de Teams (ej. dariog@sa.epctech.com)
+   * @param {string} message Mensaje completo a prellenar en el borrador de Teams
+   * @param {{ maxEncodedLen?: number }} [options]
+   * @returns {{ url: string, fullMessage: string, sentMessage: string, truncated: boolean }|null}
+   */
+  function buildTeamsChatDeepLink(userEmail, message, options) {
+    const cleanEmail = String(userEmail || '').trim().toLowerCase();
+    if (!isValidTeamsUser(cleanEmail)) return null;
+
+    const fullMessage = String(message || '').trim();
+    const maxEncodedLen = (options && options.maxEncodedLen) || 1400;
+    let sentMessage = fullMessage;
+    let truncated = false;
+
+    if (encodeURIComponent(fullMessage).length > maxEncodedLen) {
+      const lines = fullMessage.split(/\r?\n/);
+      const kept = [];
+      let remaining = lines.length;
+      const footerReserve = 170;
+
+      for (let i = 0; i < lines.length; i++) {
+        const candidate = [...kept, lines[i]].join('\n');
+        if (encodeURIComponent(candidate).length + footerReserve > maxEncodedLen && kept.length >= 2) {
+          break;
+        }
+        kept.push(lines[i]);
+        remaining = lines.length - kept.length;
+      }
+
+      if (remaining > 0) {
+        truncated = true;
+        kept.push(`... (+${remaining} línea(s) más — lista completa copiada en portapapeles, pega con Ctrl+V si deseas enviarla completa)`);
+        sentMessage = kept.join('\n');
+      }
+    }
+
+    const url =
+      `${TEAMS_CHAT_BASE_URL}?users=${encodeURIComponent(cleanEmail)}` +
+      `&message=${encodeURIComponent(sentMessage)}`;
+
+    return { url, fullMessage, sentMessage, truncated };
+  }
+
   return {
     DEFAULT_ONEDRIVE_BASE_URL,
+    DEFAULT_TEAMS_DIRECTORY,
+    TEAMS_CHAT_BASE_URL,
     IINVISION_ITEM_BASE,
     REQUIRED_GRADES,
     isExcludedProductType,
@@ -902,6 +989,9 @@
     namesMatch,
     reconcileEvidence,
     buildTeamsAlertMessage,
+    isValidTeamsUser,
+    lookupAuditorTeamsUser,
+    buildTeamsChatDeepLink,
     buildReportCsv,
   };
 });

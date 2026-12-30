@@ -1239,6 +1239,127 @@ body {
   color: var(--muted);
 }
 
+/* ---- Directorio Teams en Configuración ---- */
+.config-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 14px 0 12px;
+}
+
+.config-hint {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.config-hint code {
+  background: #EFF4FA;
+  padding: 1px 5px;
+  border-radius: 5px;
+  color: var(--navy);
+  font-size: 12px;
+}
+
+.teams-dir-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.teams-dir-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #F4F5FF;
+  border: 1px solid #C9CDF7;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.teams-dir-chip span {
+  color: #464EB8;
+  font-weight: 600;
+}
+
+.teams-dir-del {
+  border: 0;
+  background: transparent;
+  color: #6B7280;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.teams-dir-del:hover {
+  color: var(--red);
+}
+
+/* ---- Modal limpio para vincular usuario de Teams ---- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(7, 27, 73, .45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modal-backdrop[hidden] {
+  display: none;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 460px;
+  background: #fff;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  box-shadow: 0 16px 42px rgba(7, 27, 73, .28);
+  padding: 18px 20px;
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.modal-head h3 {
+  margin: 0;
+  font-size: 15.5px;
+  color: var(--navy);
+}
+
+.modal-desc {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.modal-error {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--red);
+  font-weight: 600;
+}
+
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  justify-content: flex-end;
+}
+
 /* ---- Toast ---- */
 .toast-float {
   position: fixed;

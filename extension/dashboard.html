@@ -78,6 +78,18 @@
           <button id="btnRestoreConfig" type="button" class="btn">Restaurar EPC</button>
           <button id="btnPickLocalFolder" type="button" class="btn" title="Solo si necesitas verificar contra una carpeta guardada en tu PC">Carpeta local…</button>
         </div>
+
+        <div class="config-sep"></div>
+        <div class="config-head">
+          <strong>Directorio de Chat en Teams (usuarios @sa.epctech.com)</strong>
+        </div>
+        <p class="config-hint">Usa el campo <strong>Chat</strong> de la ficha de Teams de cada auditor (ej. <code>dariog@sa.epctech.com</code>) para abrir su chat directo con el aviso listo.</p>
+        <div class="config-row">
+          <input id="inputTeamsAuditor" type="text" class="input-text" placeholder="Nombre en Excel (ej. Dario Gonzales)">
+          <input id="inputTeamsEmail" type="email" class="input-text" placeholder="Usuario Chat (ej. dariog@sa.epctech.com)">
+          <button id="btnAddTeamsUser" type="button" class="btn btn-teams">Agregar</button>
+        </div>
+        <div id="teamsDirList" class="teams-dir-list"></div>
       </section>
 
       <input id="fileExcel" type="file" accept=".xlsx,.csv,.tsv" hidden>
@@ -300,6 +312,23 @@
         </section>
       </div>
     </main>
+
+    <!-- Modal limpio para vincular el usuario de Teams de un auditor una sola vez -->
+    <div id="teamsModal" class="modal-backdrop" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="teamsModalTitle">
+        <div class="modal-head">
+          <h3 id="teamsModalTitle">Vincular chat de Teams</h3>
+          <button id="btnTeamsModalClose" type="button" class="icon-close" title="Cerrar">×</button>
+        </div>
+        <p id="teamsModalDesc" class="modal-desc">Ingresa el usuario de <strong>Chat</strong> en Teams (ej. <code>dariog@sa.epctech.com</code>). Se guardará para no volver a pedirlo.</p>
+        <input id="inputTeamsModalEmail" type="email" class="input-text" placeholder="usuario@sa.epctech.com" autocomplete="off">
+        <div id="teamsModalError" class="modal-error" hidden></div>
+        <div class="modal-actions">
+          <button id="btnTeamsModalCopyOnly" type="button" class="btn">Solo copiar texto</button>
+          <button id="btnTeamsModalSave" type="button" class="btn btn-teams">Guardar y abrir en Teams</button>
+        </div>
+      </div>
+    </div>
 
     <div id="toastGlobal" class="toast-float" hidden></div>
   </div>
