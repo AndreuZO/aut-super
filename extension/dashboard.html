@@ -8,7 +8,7 @@
 </head>
 <body>
   <div class="app">
-    <!-- Barra superior compacta KIPUGIA -->
+    <!-- Barra superior limpia KIPUGIA -->
     <header class="hero">
       <div class="hero-inner">
         <div class="brand">
@@ -32,103 +32,174 @@
             <div class="brand-row">
               <h1>Aut Super</h1>
               <span id="projectBadge" class="badge-project" hidden>Proyecto —</span>
-              <span id="langBadge" class="badge-soft" hidden>ES</span>
             </div>
-            <p id="heroSubtitle" class="brand-sub">Tabla dinámica para correo y comprobación automática Grado C/D en OneDrive</p>
+            <p id="heroSubtitle" class="brand-sub">Cierre de proyectos · Tabla dinámica y comprobación de fotos en OneDrive</p>
           </div>
         </div>
+
         <div class="hero-actions">
-          <button id="btnPickExcelTop" type="button" class="btn-ghost" hidden>Cambiar Excel</button>
-          <button id="btnClearData" type="button" class="btn-ghost" hidden title="Borrar todos los datos mostrados en pantalla">Limpiar</button>
-          <button id="btnToggleConfig" type="button" class="btn-ghost">⚙ OneDrive</button>
+          <button id="btnPickExcelTop" type="button" class="btn-ghost" hidden>
+            <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+            </svg>
+            <span>Cambiar Excel</span>
+          </button>
+          <button id="btnClearData" type="button" class="btn-ghost" hidden title="Borrar todos los datos en pantalla">
+            <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="3 6 5 6 21 6"/>
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+              <path d="M10 11v6M14 11v6"/>
+            </svg>
+            <span>Limpiar</span>
+          </button>
+          <button id="btnToggleConfig" type="button" class="btn-ghost" title="Configurar carpeta base de OneDrive">
+            <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+            <span>Configurar</span>
+          </button>
         </div>
       </div>
       <div class="hero-glow"></div>
     </header>
 
     <main class="main">
-      <!-- Configuración desplegable del compartido de OneDrive -->
+      <!-- Configuración desplegable -->
       <section id="configPanel" class="config-box" hidden>
         <div class="config-head">
-          <strong>Enlace raíz compartido de OneDrive (FOTOS DE AUDITORIA)</strong>
+          <strong>Carpeta raíz de OneDrive (FOTOS DE AUDITORIA)</strong>
           <button id="btnCloseConfig" type="button" class="icon-close" title="Cerrar">×</button>
         </div>
         <div class="config-row">
           <input id="inputBaseUrl" type="url" class="input-text" placeholder="https://epctech-my.sharepoint.com/shared?id=...">
-          <button id="btnSaveConfig" type="button" class="btn btn-primary btn-sm">Guardar</button>
-          <button id="btnRestoreConfig" type="button" class="btn btn-sm">Restaurar EPC</button>
+          <button id="btnSaveConfig" type="button" class="btn btn-primary">Guardar</button>
+          <button id="btnRestoreConfig" type="button" class="btn">Restaurar EPC</button>
+          <button id="btnPickLocalFolder" type="button" class="btn" title="Solo si necesitas verificar contra una carpeta guardada en tu PC">Carpeta local…</button>
         </div>
       </section>
 
       <input id="fileExcel" type="file" accept=".xlsx,.csv,.tsv" hidden>
       <input id="fileLocalFolder" type="file" webkitdirectory multiple hidden>
 
-      <!-- Estado inicial compacto (cuando aún no se carga ningún Excel) -->
+      <!-- Estado inicial: limpio y directo -->
       <section id="emptyState" class="empty-card">
-        <div id="dropZone" class="dropzone" tabindex="0" role="button" aria-label="Arrastra aquí el Excel descargado de iinvision">
+        <div id="dropZone" class="dropzone" tabindex="0" role="button" aria-label="Suelta aquí el Excel descargado de iinvision">
           <div class="dropzone-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-              <polyline points="14 2 14 8 20 8"/>
-              <line x1="12" y1="18" x2="12" y2="12"/>
-              <polyline points="9 15 12 12 15 15"/>
+            <svg viewBox="0 0 24 24" fill="none">
+              <rect x="3" y="2" width="18" height="20" rx="3" fill="#1D6F42"/>
+              <path d="M8.5 8.5L15.5 15.5M15.5 8.5L8.5 15.5" stroke="#fff" stroke-width="2.3" stroke-linecap="round"/>
             </svg>
           </div>
-          <div>
-            <h2>Suelta aquí el Excel del proyecto (iinvision)</h2>
-            <p class="muted">Acepta <code>.xlsx</code> o <code>.csv</code> en español o inglés · Excluye automáticamente <code>BOS</code> y accesorios · 100% local</p>
+          <div class="dropzone-copy">
+            <h2>Suelta aquí el Excel descargado de iinvision</h2>
+            <p class="muted">Genera automáticamente la tabla dinámica (sin BOS ni accesorios) y verifica las fotos Grado C y D en OneDrive.</p>
           </div>
-          <button id="btnPickExcel" type="button" class="btn btn-primary">Elegir archivo</button>
+          <button id="btnPickExcel" type="button" class="btn btn-excel">
+            <svg class="ic" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <rect x="3" y="2" width="18" height="20" rx="2.5" stroke="currentColor" stroke-width="2"/>
+              <path d="M8.5 9L15.5 16M15.5 9L8.5 16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+            <span>Seleccionar Excel</span>
+          </button>
         </div>
         <div id="importError" class="banner banner-err" hidden></div>
       </section>
 
-      <!-- Tablero principal compacto (visible tras cargar Excel) -->
+      <!-- Tablero principal -->
       <div id="workspace" class="workspace" hidden>
-        <!-- Tira compacta con resumen del archivo cargado -->
-        <div id="importStrip" class="import-strip"></div>
-
-        <!-- Cockpit de 2 columnas arriba: Tabla Dinámica (izq) + Verificación OneDrive (der) -->
+        <!-- Dos columnas claras y descansadas -->
         <div class="cockpit-grid">
-          <!-- COLUMNA IZQUIERDA: Tabla dinámica estilo Excel -->
+          <!-- COLUMNA IZQUIERDA: Tabla dinámica -->
           <section class="panel panel-pivot">
             <div class="panel-head">
-              <div>
-                <h2>Tabla dinámica (correo)</h2>
-                <span class="sub-hint">Copia la tabla exacta de Excel para pegar con Ctrl+V</span>
-              </div>
-              <div class="panel-actions">
-                <button id="btnToggleAuditors" type="button" class="btn btn-sm">+ Auditores</button>
-                <button id="btnDownloadExcel" type="button" class="btn btn-sm" title="Descargar Excel con pestañas TAB 1 y TAB2">Descargar Excel</button>
-                <button id="btnCopyPivotHtml" type="button" class="btn btn-primary btn-sm">Copiar tabla</button>
+              <h2>1. Tabla dinámica</h2>
+              <button id="btnToggleAuditors" type="button" class="btn btn-sm">
+                <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                  <circle cx="9" cy="7" r="4"/>
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                </svg>
+                <span id="labelToggleAuditors">Ver auditores</span>
+              </button>
+            </div>
+
+            <!-- Combo box ordenado para filtrar tipos de equipo -->
+            <div class="filter-row">
+              <label class="field-label" for="btnTypeCombo">Tipo de equipo:</label>
+              <div class="combo-wrap" id="typeComboWrap">
+                <button id="btnTypeCombo" type="button" class="combo-btn" aria-haspopup="listbox" aria-expanded="false">
+                  <span id="typeComboLabel">Equipos válidos</span>
+                  <svg class="ic-caret" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                    <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/>
+                  </svg>
+                </button>
+                <div id="typeComboMenu" class="combo-menu" hidden>
+                  <div class="combo-quick">
+                    <button id="btnComboDefault" type="button" class="combo-link">Solo equipos válidos</button>
+                    <button id="btnComboAll" type="button" class="combo-link">Marcar todos</button>
+                  </div>
+                  <div id="typeComboList" class="combo-list"></div>
+                </div>
               </div>
             </div>
 
-            <div id="pivotTypeChips" class="chip-group chip-group-tight"></div>
-
+            <!-- Vista previa fiel a Excel -->
             <div class="pivot-stage">
               <div id="pivotTableContainer"></div>
+            </div>
+
+            <!-- Acciones principales bien diferenciadas con iconos -->
+            <div class="pivot-footer-actions">
+              <button id="btnCopyPivotHtml" type="button" class="btn btn-primary">
+                <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="13" height="13" rx="2"/>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                </svg>
+                <span>Copiar para correo</span>
+              </button>
+
+              <button id="btnDownloadExcel" type="button" class="btn btn-excel">
+                <svg class="ic" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <rect x="2.5" y="2.5" width="19" height="19" rx="3" fill="rgba(255,255,255,.16)" stroke="currentColor" stroke-width="1.8"/>
+                  <path d="M8.5 8.5L15.5 15.5M15.5 8.5L8.5 15.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+                </svg>
+                <span>Descargar Excel</span>
+              </button>
             </div>
             <div id="pivotCopyFeedback" class="inline-feedback" hidden></div>
           </section>
 
-          <!-- COLUMNA DERECHA: Comprobación automática en OneDrive -->
+          <!-- COLUMNA DERECHA: Comprobación OneDrive Grado C y D -->
           <section class="panel panel-verify">
             <div class="panel-head">
               <div>
-                <h2>Comprobación OneDrive · Grado C y D</h2>
-                <div class="folder-line">
-                  <code id="targetFolderLabel">FOTOS DE AUDITORIA / —</code>
-                  <a id="linkOpenOneDrive" href="#" target="_blank" rel="noopener noreferrer" class="link-subtle">Abrir ↗</a>
-                </div>
-              </div>
-              <div class="panel-actions">
-                <button id="btnVerifyOneDrive" type="button" class="btn btn-primary btn-sm">Verificar OneDrive</button>
-                <button id="btnPickLocalFolder" type="button" class="btn btn-sm" title="Respaldo: leer nombres desde una carpeta local sincronizada">Local</button>
+                <h2>2. Fotos en OneDrive (Grado C y D)</h2>
+                <p id="targetFolderLabel" class="sub-folder">Carpeta del proyecto: <strong>—</strong></p>
               </div>
             </div>
 
-            <!-- Animación integrada de comprobación en segundo plano (sin abrir ventanas encima) -->
+            <!-- Dos botones grandes, claros y descriptivos con ícono de OneDrive -->
+            <div class="onedrive-actions">
+              <button id="btnVerifyOneDrive" type="button" class="btn btn-onedrive">
+                <svg class="ic ic-cloud" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/>
+                </svg>
+                <span id="labelVerifyOneDrive">Verificar en OneDrive</span>
+              </button>
+
+              <a id="linkOpenOneDrive" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-onedrive-outline">
+                <svg class="ic ic-cloud" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M10.5 7.5A5.5 5.5 0 0 1 19.7 10.6 3.9 3.9 0 0 1 20 18.4H7.2a4.7 4.7 0 0 1-.8-9.33A5.52 5.52 0 0 1 10.5 7.5z" fill="#0364B8"/>
+                  <path d="M15.4 12.1a3.7 3.7 0 0 1 4.6 6.3H10.8a3.2 3.2 0 0 1-.4-6.38 4.4 4.4 0 0 1 5 .08z" fill="#28A8EA"/>
+                </svg>
+                <span>Abrir carpeta de OneDrive</span>
+              </a>
+            </div>
+
+            <!-- Animación integrada de comprobación en segundo plano -->
             <div id="scanAnimBox" class="scan-anim" hidden>
               <div class="scan-radar" aria-hidden="true">
                 <span class="radar-ring"></span>
@@ -137,7 +208,7 @@
               </div>
               <div class="scan-anim-info">
                 <strong id="scanAnimTitle">Comprobando carpeta en OneDrive…</strong>
-                <span id="scanAnimSub">Leyendo nombres y responsables en segundo plano sin descargar archivos</span>
+                <span id="scanAnimSub">Revisando archivos en segundo plano…</span>
                 <div class="scan-bar"><i id="scanAnimBar"></i></div>
               </div>
               <div class="scan-anim-actions">
@@ -146,39 +217,61 @@
               </div>
             </div>
 
-            <!-- Estado del último escaneo / aviso si carpeta vacía o no encontrada -->
+            <!-- Aviso si la carpeta está vacía o no existe -->
             <div id="oneDriveNotice" class="banner" hidden></div>
 
-            <!-- Mini-KPIs en 1 sola fila compacta -->
+            <!-- 3 indicadores grandes y fáciles de leer -->
             <div id="kpiGrid" class="kpi-strip"></div>
 
-            <!-- Resumen compacto por Auditor responsable -->
+            <!-- Aviso discreto solo si hubo equipos subidos por otra persona -->
+            <div id="otherUploaderBanner" class="banner banner-warn" hidden></div>
+
+            <!-- Resumen limpio por responsable -->
             <div id="auditorSection" class="auditor-compact-wrap" hidden>
               <div class="mini-title-row">
-                <span class="mini-title">Responsables (Auditor)</span>
+                <span class="mini-title">Resumen por auditor</span>
                 <span id="scanMetaTime" class="mini-meta"></span>
               </div>
               <div id="auditorCards" class="auditor-list"></div>
             </div>
 
-            <!-- Prompt ligero antes de escanear -->
+            <!-- Guía corta antes de verificar -->
             <div id="preScanPrompt" class="prescan-hint">
-              Pulsa <strong>Verificar OneDrive</strong> para comprobar automáticamente los <strong id="preScanCount">0</strong> equipos Grado C y D en segundo plano (sin abrir otra ventana ni descargar fotos).
+              Haz clic en <strong>Verificar en OneDrive</strong> para comprobar los <strong id="preScanCount">0</strong> equipos Grado C y D sin abrir otra ventana.
             </div>
           </section>
         </div>
 
-        <!-- TABLA DETALLADA DE EQUIPOS GRADO C y D -->
+        <!-- DETALLE DE EQUIPOS GRADO C Y D (solo columnas esenciales + combo boxes) -->
         <section id="detailSection" class="panel panel-detail" hidden>
-          <div class="detail-toolbar">
-            <div id="statusFilterChips" class="chip-group chip-group-tight"></div>
-            <div class="toolbar-right">
-              <select id="selectAuditorFilter" class="select-input" aria-label="Filtrar por auditor">
+          <div class="detail-head">
+            <h2>Detalle de equipos Grado C y D</h2>
+            <div class="detail-actions">
+              <button id="btnCopyTeamsAll" type="button" class="btn btn-teams">
+                <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                </svg>
+                <span>Copiar aviso para Teams</span>
+              </button>
+              <button id="btnExportCsv" type="button" class="btn btn-sm">Exportar CSV</button>
+            </div>
+          </div>
+
+          <!-- Filtros ordenados con Combo Boxes -->
+          <div class="detail-filters">
+            <div class="filter-field">
+              <label for="selectStatusFilter">Estado:</label>
+              <select id="selectStatusFilter" class="select-input"></select>
+            </div>
+            <div class="filter-field">
+              <label for="selectAuditorFilter">Auditor:</label>
+              <select id="selectAuditorFilter" class="select-input">
                 <option value="">Todos los auditores</option>
               </select>
-              <input id="inputSearch" type="search" class="input-search" placeholder="Buscar Unique, modelo…">
-              <button id="btnCopyTeamsAll" type="button" class="btn btn-warn btn-sm">Alerta Teams</button>
-              <button id="btnExportCsv" type="button" class="btn btn-sm">CSV</button>
+            </div>
+            <div class="filter-field filter-search">
+              <label for="inputSearch">Buscar:</label>
+              <input id="inputSearch" type="search" class="input-search" placeholder="Unique o modelo…">
             </div>
           </div>
 
@@ -189,10 +282,8 @@
                   <th>Estado</th>
                   <th>Unique</th>
                   <th>Grado</th>
-                  <th>Modelo / Daños</th>
-                  <th>Auditor (Excel)</th>
-                  <th>Evidencia OneDrive</th>
-                  <th>Subido por</th>
+                  <th>Responsable</th>
+                  <th>Evidencia en OneDrive</th>
                 </tr>
               </thead>
               <tbody id="detailTableBody"></tbody>
