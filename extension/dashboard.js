@@ -1111,7 +1111,9 @@
 
   // ---------- Directorio de Teams y apertura con enlace oficial ----------
   function renderTeamsDirectory() {
-    const entries = Object.entries(state.teamsDirectory || {}).sort((a, b) => a[0].localeCompare(b[0], 'es'));
+    const entries = Object.entries(state.teamsDirectory || {})
+      .filter(([, email]) => Core.isValidTeamsUser(email))
+      .sort((a, b) => a[0].localeCompare(b[0], 'es'));
     if (!entries.length) {
       el.teamsDirList.innerHTML = '<span class="muted" style="font-size:12px;">Aún no hay usuarios guardados.</span>';
       return;
@@ -1130,7 +1132,11 @@
     el.teamsDirList.querySelectorAll('[data-del-teams]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const key = btn.getAttribute('data-del-teams');
-        delete state.teamsDirectory[key];
+        if (Object.prototype.hasOwnProperty.call(Core.DEFAULT_TEAMS_DIRECTORY, key)) {
+          state.teamsDirectory[key] = '';
+        } else {
+          delete state.teamsDirectory[key];
+        }
         await storageSet({ [STORAGE_TEAMS_DIR]: state.teamsDirectory });
         renderTeamsDirectory();
         if (state.reconciliation) renderVerificationPanel();
@@ -1305,7 +1311,7 @@
       state.baseUrl = saved[STORAGE_BASE_URL];
     }
     if (saved && saved[STORAGE_TEAMS_DIR] && typeof saved[STORAGE_TEAMS_DIR] === 'object') {
-      state.teamsDirectory = { ...saved[STORAGE_TEAMS_DIR] };
+      state.teamsDirectory = { ...Core.DEFAULT_TEAMS_DIRECTORY, ...saved[STORAGE_TEAMS_DIR] };
     }
     el.inputBaseUrl.value = state.baseUrl;
     renderTeamsDirectory();

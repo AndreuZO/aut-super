@@ -885,7 +885,12 @@
   }
 
   const DEFAULT_TEAMS_DIRECTORY = {
+    'Andreu Zapata Oscco': 'andreuz@sa.epctech.com',
+    'Cesar': 'cesarrc@sa.epctech.com',
+    'Daniel': 'danielcar@sa.epctech.com',
     'Dario Gonzales': 'dariog@sa.epctech.com',
+    'Josselyn Raquel Gutierrez Hurtado': 'josselyngh@sa.epctech.com',
+    'Luis Angel Espinoza Quispe': 'luisqu@sa.epctech.com',
   };
   const TEAMS_CHAT_BASE_URL = 'https://teams.microsoft.com/l/chat/0/0';
   const RE_TEAMS_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -900,7 +905,28 @@
   }
 
   /**
-   * Busca el usuario de Chat de Teams (@sa.epctech.com) para un auditor usando coincidencia exacta o namesMatch().
+   * Comprueba si los apellidos/tokens restantes de un nombre coinciden con el sufijo del usuario de Teams
+   * (ej. "cesarrc" -> sufijo "rc" coincide con "Rojas Castro"; "danielcar" -> "car" coincide con "Cardenas").
+   * @param {string[]} restTokens
+   * @param {string} suffix
+   * @returns {boolean}
+   */
+  function restTokensMatchUpnSuffix(restTokens, suffix) {
+    if (!suffix) return true;
+    if (!restTokens.length) return false;
+    // Coincidencia por prefijo de cualquier apellido (ej. "car" -> "cardenas", "qu" -> "quispe")
+    if (restTokens.some((t) => t.startsWith(suffix))) return true;
+    // Coincidencia por iniciales de apellidos (ej. "rc" -> "Rojas Castro", "gh" -> "Gutierrez Hurtado")
+    const allInitials = restTokens.map((t) => t[0]).join('');
+    if (allInitials.includes(suffix)) return true;
+    return false;
+  }
+
+  /**
+   * Busca el usuario de Chat de Teams (@sa.epctech.com) para un auditor usando:
+   * 1) coincidencia exacta normalizada,
+   * 2) coincidencia tolerante namesMatch(),
+   * 3) coincidencia segura por primer nombre + sufijo del usuario UPN (para claves cortas como "Cesar" o "Daniel").
    * @param {string} auditorName
    * @param {Record<string, string>} directory
    * @returns {string}
@@ -918,6 +944,23 @@
     for (const [k, v] of Object.entries(directory)) {
       if (namesMatch(auditorName, k) && isValidTeamsUser(v)) {
         return String(v).trim().toLowerCase();
+      }
+    }
+
+    const targetTokens = normTarget.split(' ').filter(Boolean);
+    if (targetTokens.length >= 2) {
+      const firstName = targetTokens[0];
+      const restTokens = targetTokens.slice(1);
+      for (const [k, v] of Object.entries(directory)) {
+        if (!isValidTeamsUser(v)) continue;
+        const keyTokens = normalizeText(k).split(' ').filter(Boolean);
+        if (keyTokens.length === 1 && keyTokens[0] === firstName) {
+          const localPart = String(v).trim().toLowerCase().split('@')[0];
+          const suffix = localPart.startsWith(firstName) ? localPart.slice(firstName.length) : '';
+          if (restTokensMatchUpnSuffix(restTokens, suffix)) {
+            return String(v).trim().toLowerCase();
+          }
+        }
       }
     }
     return '';

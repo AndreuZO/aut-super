@@ -206,7 +206,13 @@ test('lookupAuditorTeamsUser y buildTeamsChatDeepLink generan enlaces oficiales 
   assert.equal(Core.isValidTeamsUser('no-es-correo'), false);
   assert.equal(Core.lookupAuditorTeamsUser('Dario Gonzales', dir), 'dariog@sa.epctech.com');
   assert.equal(Core.lookupAuditorTeamsUser('Darío Gonzáles', dir), 'dariog@sa.epctech.com');
-  assert.equal(Core.lookupAuditorTeamsUser('Luis Angel Espinoza Quispe', dir), '');
+  assert.equal(Core.lookupAuditorTeamsUser('Luis Angel Espinoza Quispe', dir), 'luisqu@sa.epctech.com');
+  assert.equal(Core.lookupAuditorTeamsUser('Josselyn Raquel Gutierrez Hurtado', dir), 'josselyngh@sa.epctech.com');
+  assert.equal(Core.lookupAuditorTeamsUser('Andreu Jesus Zapata Oscco', dir), 'andreuz@sa.epctech.com');
+  assert.equal(Core.lookupAuditorTeamsUser('Cesar Rojas Castro', dir), 'cesarrc@sa.epctech.com');
+  assert.equal(Core.lookupAuditorTeamsUser('Daniel Cardenas Lopez', dir), 'danielcar@sa.epctech.com');
+  assert.equal(Core.lookupAuditorTeamsUser('Daniel Perez Gomez', dir), '', 'No debe confundir a otro Daniel distinto');
+  assert.equal(Core.lookupAuditorTeamsUser('Rodrigo Baca Monge', dir), '');
 
   // Mensaje corto: sin recorte
   const shortLink = Core.buildTeamsChatDeepLink(
