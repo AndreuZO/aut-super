@@ -6,6 +6,7 @@
   'use strict';
 
   const Xlsx = window.AutSuperXlsx;
+  const XlsxWriter = window.AutSuperXlsxWriter;
   const Core = window.AutSuperCore;
 
   const STORAGE_BASE_URL = 'autSuperBaseUrl';
@@ -17,6 +18,7 @@
     baseUrl: Core.DEFAULT_ONEDRIVE_BASE_URL,
     fileName: '',
     sheetName: '',
+    rawRows: null,
     dataset: null,
     selectedProductTypes: null, // null = todos los relevantes (excluye BOS y accesorios)
     showAuditorsInPivot: false,
@@ -38,6 +40,7 @@
     langBadge: $('langBadge'),
     heroSubtitle: $('heroSubtitle'),
     btnPickExcelTop: $('btnPickExcelTop'),
+    btnClearData: $('btnClearData'),
     btnToggleConfig: $('btnToggleConfig'),
     configPanel: $('configPanel'),
     btnCloseConfig: $('btnCloseConfig'),
@@ -56,6 +59,7 @@
     importStrip: $('importStrip'),
 
     btnToggleAuditors: $('btnToggleAuditors'),
+    btnDownloadExcel: $('btnDownloadExcel'),
     btnCopyPivotHtml: $('btnCopyPivotHtml'),
     pivotTypeChips: $('pivotTypeChips'),
     pivotTableContainer: $('pivotTableContainer'),
@@ -165,6 +169,7 @@
       stopScanAnimation();
       state.fileName = file.name;
       state.sheetName = sheetName;
+      state.rawRows = rows;
       state.dataset = dataset;
       state.selectedProductTypes = null;
       state.statusFilter = 'all';
@@ -194,6 +199,7 @@
       el.projectBadge.hidden = true;
       el.langBadge.hidden = true;
       el.btnPickExcelTop.hidden = true;
+      el.btnClearData.hidden = true;
       el.heroSubtitle.textContent = 'Tabla dinámica para correo y comprobación automática Grado C/D en OneDrive';
       el.emptyState.hidden = false;
       el.workspace.hidden = true;
@@ -211,6 +217,7 @@
     el.langBadge.textContent = ds.language === 'es' ? 'ES' : 'EN';
     el.langBadge.hidden = false;
     el.btnPickExcelTop.hidden = false;
+    el.btnClearData.hidden = false;
     el.heroSubtitle.textContent = [ds.client, ds.locationName].filter(Boolean).join(' · ') || state.fileName;
 
     el.emptyState.hidden = true;
@@ -359,6 +366,79 @@
     el.pivotCopyFeedback.textContent = '✓ Tabla copiada en formato Excel (pega con Ctrl+V directo en tu correo)';
     el.pivotCopyFeedback.hidden = false;
     showToast('Tabla lista para pegar en el correo (Ctrl+V)');
+  }
+
+  /**
+   * Calcula la etiqueta del filtro de Tipo de producto para la fila 1 de TAB 1 (igual que Excel).
+   * @param {object} pivot
+   * @returns {string}
+   */
+  function getPivotFilterLabel(pivot) {
+    const activeTypes = state.selectedProductTypes
+      ? state.selectedProductTypes
+      : pivot.productTypes.filter((p) => !p.excluded).map((p) => p.name);
+    if (activeTypes.length === 1) return activeTypes[0];
+    if (activeTypes.length === pivot.productTypes.length) return '(Todas)';
+    return '(Varios elementos)';
+  }
+
+  /**
+   * Genera y descarga un libro Excel (.xlsx) nombrado con el número de proyecto ("<proyecto>.xlsx")
+   * con dos pestañas: "TAB 1" (tabla dinámica) y "TAB2" (contenido completo importado de iinvision).
+   */
+  async function downloadProjectExcel() {
+    if (!state.dataset || !XlsxWriter) return;
+    const pivot = getCurrentPivot();
+    if (!pivot) return;
+
+    el.btnDownloadExcel.disabled = true;
+    try {
+      const bytes = await XlsxWriter.createProjectWorkbook({
+        pivot,
+        rawRows: state.rawRows || [],
+        showAuditors: state.showAuditorsInPivot,
+        filterLabel: getPivotFilterLabel(pivot),
+      });
+      const proj = (state.dataset.primaryProject || 'proyecto').replace(/[^\w-]/g, '');
+      const filename = `${proj}.xlsx`;
+      const blob = new Blob([bytes], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      downloadBlob(blob, filename);
+      showToast(`Excel descargado: ${filename} (TAB 1 + TAB2)`);
+    } catch (err) {
+      showToast(`No se pudo generar el Excel: ${err && err.message ? err.message : err}`);
+    } finally {
+      el.btnDownloadExcel.disabled = false;
+    }
+  }
+
+  /**
+   * Limpia por completo los datos mostrados en pantalla y cancela cualquier comprobación en curso.
+   */
+  async function clearAllData() {
+    if (state.scanning) {
+      await sendBg({ type: 'CANCEL_ONEDRIVE_SCAN' });
+    }
+    stopScanAnimation();
+    state.fileName = '';
+    state.sheetName = '';
+    state.rawRows = null;
+    state.dataset = null;
+    state.selectedProductTypes = null;
+    state.showAuditorsInPivot = false;
+    state.scan = null;
+    state.reconciliation = null;
+    state.statusFilter = 'all';
+    state.auditorFilter = '';
+    state.searchText = '';
+    el.fileExcel.value = '';
+    el.fileLocalFolder.value = '';
+    el.inputSearch.value = '';
+    el.importError.hidden = true;
+    el.pivotCopyFeedback.hidden = true;
+    renderAll();
+    showToast('Datos limpiados');
   }
 
   // ---------- Animación y flujo de verificación silenciosa en OneDrive ----------
@@ -756,6 +836,7 @@
     el.fileExcel.click();
   });
   el.btnPickExcelTop.addEventListener('click', () => el.fileExcel.click());
+  el.btnClearData.addEventListener('click', clearAllData);
   el.dropZone.addEventListener('click', () => el.fileExcel.click());
   el.dropZone.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -786,6 +867,7 @@
     renderPivot();
   });
 
+  el.btnDownloadExcel.addEventListener('click', downloadProjectExcel);
   el.btnCopyPivotHtml.addEventListener('click', copyPivotHtmlForEmail);
 
   // Verificación silenciosa en segundo plano (sin abrir ventana encima)

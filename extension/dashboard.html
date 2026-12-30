@@ -39,6 +39,7 @@
         </div>
         <div class="hero-actions">
           <button id="btnPickExcelTop" type="button" class="btn-ghost" hidden>Cambiar Excel</button>
+          <button id="btnClearData" type="button" class="btn-ghost" hidden title="Borrar todos los datos mostrados en pantalla">Limpiar</button>
           <button id="btnToggleConfig" type="button" class="btn-ghost">⚙ OneDrive</button>
         </div>
       </div>
@@ -98,7 +99,8 @@
               </div>
               <div class="panel-actions">
                 <button id="btnToggleAuditors" type="button" class="btn btn-sm">+ Auditores</button>
-                <button id="btnCopyPivotHtml" type="button" class="btn btn-primary btn-sm">Copiar tabla para correo</button>
+                <button id="btnDownloadExcel" type="button" class="btn btn-sm" title="Descargar Excel con pestañas TAB 1 y TAB2">Descargar Excel</button>
+                <button id="btnCopyPivotHtml" type="button" class="btn btn-primary btn-sm">Copiar tabla</button>
               </div>
             </div>
 
@@ -206,6 +208,7 @@
   </div>
 
   <script src="lib/xlsx-reader.js"></script>
+  <script src="lib/xlsx-writer.js"></script>
   <script src="lib/core.js"></script>
   <script src="dashboard.js"></script>
 </body>
