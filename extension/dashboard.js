@@ -699,11 +699,13 @@
     el.fileExcel.value = '';
     el.fileLocalFolder.value = '';
     el.inputSearch.value = '';
+    el.inputProjectNumber.value = '';
     el.inputProjectTop.value = '';
     el.importError.hidden = true;
     el.autoReviewError.hidden = true;
     el.pivotCopyFeedback.hidden = true;
     renderAll();
+    el.inputProjectNumber.focus();
     showToast('Pantalla limpiada');
   }
 
