@@ -35,10 +35,13 @@ async function abrirTablero(projectId) {
 /**
  * Inicia un escaneo silencioso de OneDrive en una pestaña en segundo plano (active: false),
  * de modo que el usuario permanece siempre en el tablero viendo la animación de comprobación.
+ * Si la carpeta supera 30 elementos (paginación de SharePoint), la pestaña puede despertarse
+ * brevemente vía WAKE_SCAN_TAB y al finalizar devuelve el foco automáticamente al tablero.
  * @param {string} projectId
  * @param {string} url
+ * @param {number|null} [dashboardTabId]
  */
-async function iniciarEscaneoSilencioso(projectId, url) {
+async function iniciarEscaneoSilencioso(projectId, url, dashboardTabId) {
   const prev = await chrome.storage.local.get([PENDING_KEY]);
   const prevTabId = prev && prev[PENDING_KEY] && prev[PENDING_KEY].backgroundTabId;
   if (prevTabId != null) {
@@ -53,7 +56,9 @@ async function iniciarEscaneoSilencioso(projectId, url) {
       projectId,
       requestedAt: now,
       backgroundTabId: tab.id,
+      dashboardTabId: dashboardTabId != null ? dashboardTabId : null,
       silent: true,
+      woke: false,
     },
     [PROGRESS_KEY]: {
       projectId,
@@ -67,14 +72,40 @@ async function iniciarEscaneoSilencioso(projectId, url) {
 }
 
 /**
+ * Activa brevemente la pestaña de escaneo cuando una carpeta grande (>25 archivos) necesita
+ * descongelar requestAnimationFrame / IntersectionObserver para que SharePoint cargue los lotes 31+.
+ */
+async function despertarPestanaEscaneo() {
+  const data = await chrome.storage.local.get([PENDING_KEY]);
+  const pending = data && data[PENDING_KEY];
+  const bgId = pending && pending.backgroundTabId;
+  if (bgId == null) return { ok: false };
+  try {
+    await chrome.tabs.update(bgId, { active: true });
+    await chrome.storage.local.set({
+      [PENDING_KEY]: { ...pending, woke: true },
+    });
+    return { ok: true };
+  } catch (_) {
+    return { ok: false };
+  }
+}
+
+/**
  * Cierra la pestaña silenciosa temporal una vez que OneDrive terminó de reportar el listado.
- * Siempre cierra únicamente la pestaña temporal creada por la extensión (bgId), nunca las del usuario.
+ * Si se despertó para cargar una carpeta grande, devuelve el foco al tablero de inmediato.
  */
 async function finalizarEscaneoSilencioso() {
   const data = await chrome.storage.local.get([PENDING_KEY]);
   const pending = data && data[PENDING_KEY];
   const bgId = pending && pending.backgroundTabId;
+  const dashId = pending && pending.dashboardTabId;
+  const woke = Boolean(pending && pending.woke);
+
   await chrome.storage.local.remove([PENDING_KEY, PROGRESS_KEY]);
+  if (woke && dashId != null) {
+    await chrome.tabs.update(dashId, { active: true }).catch(() => {});
+  }
   if (bgId != null) {
     await chrome.tabs.remove(bgId).catch(() => {});
   }
@@ -115,7 +146,7 @@ chrome.tabs.onRemoved.addListener(async (closedTabId) => {
   }
 });
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || !msg.type) return false;
 
   if (msg.type === 'OPEN_DASHBOARD') {
@@ -124,9 +155,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
 
   if (msg.type === 'START_ONEDRIVE_SCAN' && msg.url) {
-    iniciarEscaneoSilencioso(msg.projectId || '', msg.url)
+    const dashboardTabId = sender && sender.tab ? sender.tab.id : null;
+    iniciarEscaneoSilencioso(msg.projectId || '', msg.url, dashboardTabId)
       .then((res) => sendResponse(res))
       .catch((err) => sendResponse({ ok: false, error: err && err.message ? err.message : String(err) }));
+    return true;
+  }
+
+  if (msg.type === 'WAKE_SCAN_TAB') {
+    despertarPestanaEscaneo().then((res) => sendResponse(res));
     return true;
   }
 

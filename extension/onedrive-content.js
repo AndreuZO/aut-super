@@ -62,20 +62,42 @@
     return m ? m[1] : '';
   }
 
+  async function wakeScanTab() {
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'WAKE_SCAN_TAB' });
+      return Boolean(res && res.ok);
+    } catch (_) {
+      return false;
+    }
+  }
+
   /**
    * Espera a que aparezcan filas del grid o un mensaje confirmado de carpeta vacía / error.
+   * Si la pestaña está oculta y SharePoint tarda en hidratar el grid, despierta la pestaña una vez.
    * @param {number} timeoutMs
+   * @param {boolean} [isAuto]
    */
-  async function waitForGridReady(timeoutMs = 18000) {
+  async function waitForGridReady(timeoutMs = 18000, isAuto = false) {
     const start = Date.now();
+    let wokeDuringWait = false;
     while (Date.now() - start < timeoutMs) {
       const rows = DOM.collectVisibleRows(document);
       if (rows.length > 0) return 'ok';
       const elapsed = Date.now() - start;
       const state = DOM.detectFolderState(document);
-      const hasGrid = Boolean(DOM.findScrollContainer(document));
       if (state === 'not_found' && elapsed > 1200) return 'not_found';
-      if (hasGrid && state === 'empty' && elapsed > 3000) return 'empty';
+      if (DOM.hasExplicitEmptyMessage(document) && elapsed > 1800) return 'empty';
+
+      // Si Chrome congeló la hidratación inicial de SharePoint en pestaña oculta, despertar brevemente
+      if (isAuto && document.hidden && !wokeDuringWait && elapsed > 4500) {
+        wokeDuringWait = true;
+        await wakeScanTab();
+      }
+
+      const hasGrid = Boolean(DOM.findScrollContainer(document));
+      if (hasGrid && !DOM.isGridLoadingMore(document) && elapsed > 6000 && (!document.hidden || !isAuto)) {
+        return 'empty';
+      }
       await sleep(300);
     }
     return DOM.detectFolderState(document);
@@ -84,11 +106,12 @@
   /**
    * Recorre el grid virtualizado de OneDrive ([data-automationid="spgrid"]) de arriba a abajo
    * recolectando todos los archivos y sus responsables sin descargar nada.
-   * Soporta carga diferida de SharePoint (lotes de 30 en 30 en carpetas con 100+ archivos).
-   * @param {(info: { count: number, pct: number }) => void} [onProgress]
+   * Soporta carga diferida de SharePoint (lotes de 30 en 30 en carpetas con 100-500+ archivos).
+   * @param {(info: { count: number, pct: number, waking?: boolean }) => void} [onProgress]
+   * @param {boolean} [isAuto]
    */
-  async function scanCurrentFolder(onProgress) {
-    const initialState = await waitForGridReady(18000);
+  async function scanCurrentFolder(onProgress, isAuto = false) {
+    const initialState = await waitForGridReady(18000, isAuto);
     if (initialState !== 'ok') {
       return {
         folderState: initialState,
@@ -96,76 +119,13 @@
       };
     }
 
-    const collected = new Map();
-    const harvest = () => {
-      const before = collected.size;
-      for (const row of DOM.collectVisibleRows(document)) {
-        const prev = collected.get(row.rowId);
-        // Si antes faltaba el uploader y ahora aparece, lo actualizamos
-        if (!prev || (!prev.uploader && row.uploader)) {
-          collected.set(row.rowId, row);
-        }
-      }
-      return collected.size - before;
-    };
-
-    const scroller = DOM.findScrollContainer(document);
-    if (!scroller || scroller.scrollHeight <= scroller.clientHeight + 8) {
-      harvest();
-      await sleep(350);
-      harvest();
-      if (onProgress) onProgress({ count: collected.size, pct: 100 });
-      return { folderState: 'ok', items: [...collected.values()] };
-    }
-
-    const originalTop = scroller.scrollTop;
-    scroller.scrollTop = 0;
-    await sleep(220);
-    harvest();
-
-    const maxSteps = 320;
-    let bottomStablePasses = 0;
-    let lastScrollHeight = scroller.scrollHeight;
-
-    for (let step = 0; step < maxSteps; step++) {
-      const curScrollHeight = scroller.scrollHeight;
-      if (curScrollHeight > lastScrollHeight + 4) {
-        lastScrollHeight = curScrollHeight;
-        bottomStablePasses = 0;
-      }
-
-      const maxTop = Math.max(0, curScrollHeight - scroller.clientHeight);
-      const pct = maxTop > 0 ? Math.min(96, Math.round((scroller.scrollTop / maxTop) * 100)) : 100;
-      if (onProgress) onProgress({ count: collected.size, pct });
-
-      if (scroller.scrollTop >= maxTop - 2) {
-        const added = harvest();
-        const isLoadingMore = Boolean(document.querySelector('.ms-Spinner, [role="progressbar"]'));
-        if (added > 0 || isLoadingMore || scroller.scrollHeight > curScrollHeight + 4) {
-          bottomStablePasses = 0;
-        } else {
-          bottomStablePasses++;
-        }
-        // Esperar 4 pasadas estables (~1.8s) para permitir que SharePoint cargue el siguiente lote de 30 archivos
-        if (bottomStablePasses >= 4) break;
-        await sleep(450);
-        continue;
-      }
-
-      const jump = Math.max(220, Math.floor((scroller.clientHeight || 400) * 0.72));
-      scroller.scrollTop = Math.min(maxTop, scroller.scrollTop + jump);
-      await sleep(200);
-      harvest();
-    }
-
-    // Restaurar scroll al inicio para dejar la vista prolija al supervisor
-    scroller.scrollTop = originalTop;
-    if (onProgress) onProgress({ count: collected.size, pct: 100 });
-
-    return {
-      folderState: collected.size > 0 ? 'ok' : 'empty',
-      items: [...collected.values()],
-    };
+    return DOM.scanVirtualizedGrid({
+      doc: document,
+      sleep,
+      isAuto,
+      onProgress,
+      onNeedWake: wakeScanTab,
+    });
   }
 
   // ---------- Interfaz flotante KIPUGIA en OneDrive ----------
@@ -279,8 +239,24 @@
       }
 
       let lastPush = 0;
-      const result = await scanCurrentFolder(({ count, pct }) => {
+      const result = await scanCurrentFolder(({ count, pct, waking }) => {
         ui.barFill.style.width = `${Math.max(12, pct)}%`;
+        if (waking) {
+          ui.toastMsg.textContent = 'Carpeta grande (+30 archivos): leyendo todos los lotes… volverá al tablero automáticamente.';
+          if (isAuto) {
+            lastPush = Date.now();
+            chrome.storage.local.set({
+              [PROGRESS_KEY]: {
+                projectId: proj,
+                phase: 'waking',
+                count,
+                pct: Math.max(25, Math.min(96, pct)),
+                updatedAt: lastPush,
+              },
+            }).catch(() => {});
+          }
+          return;
+        }
         ui.toastMsg.textContent = `Leyendo nombres y responsables… (${count} elementos detectados)`;
         if (isAuto && Date.now() - lastPush > 250) {
           lastPush = Date.now();
@@ -294,7 +270,7 @@
             },
           }).catch(() => {});
         }
-      });
+      }, isAuto);
 
       const payload = {
         projectId: proj,

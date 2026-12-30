@@ -451,8 +451,20 @@
   }
 
   // ---------- Verificación silenciosa en OneDrive ----------
+  let lastScanCount = 0;
+
+  function resetSlowScanTimer(timeoutMs = 18000) {
+    clearTimeout(slowScanTimer);
+    slowScanTimer = setTimeout(() => {
+      if (!state.scanning) return;
+      el.scanAnimSub.textContent = 'Si OneDrive pidió iniciar sesión, ábrelo aquí:';
+      el.btnFocusScanTab.hidden = false;
+    }, timeoutMs);
+  }
+
   function startScanAnimation(proj) {
     state.scanning = true;
+    lastScanCount = 0;
     el.btnVerifyOneDrive.disabled = true;
     el.labelVerifyOneDrive.textContent = 'Comprobando…';
     el.scanAnimBox.hidden = false;
@@ -462,13 +474,7 @@
     el.scanAnimTitle.textContent = `Comprobando carpeta ${proj} en OneDrive…`;
     el.scanAnimSub.textContent = 'Revisando en segundo plano sin abrir otra ventana…';
     el.scanAnimBar.style.width = '18%';
-
-    clearTimeout(slowScanTimer);
-    slowScanTimer = setTimeout(() => {
-      if (!state.scanning) return;
-      el.scanAnimSub.textContent = 'Si OneDrive pidió iniciar sesión, ábrelo aquí:';
-      el.btnFocusScanTab.hidden = false;
-    }, 16000);
+    resetSlowScanTimer(18000);
   }
 
   function updateScanAnimation(prog) {
@@ -481,13 +487,27 @@
     }
     const pct = Math.max(18, Math.min(96, prog.pct || 25));
     el.scanAnimBar.style.width = `${pct}%`;
+
+    if (prog.phase === 'waking') {
+      el.btnFocusScanTab.hidden = true;
+      el.scanAnimSub.textContent = 'Carpeta grande (+30 archivos): cargando todos los lotes de OneDrive…';
+      resetSlowScanTimer(22000);
+      return;
+    }
+
     if (prog.count > 0) {
       el.scanAnimSub.textContent = `${prog.count} archivos revisados…`;
+      if (prog.count > lastScanCount) {
+        lastScanCount = prog.count;
+        el.btnFocusScanTab.hidden = true;
+        resetSlowScanTimer(20000);
+      }
     }
   }
 
   function stopScanAnimation() {
     state.scanning = false;
+    lastScanCount = 0;
     clearTimeout(slowScanTimer);
     el.btnVerifyOneDrive.disabled = false;
     el.labelVerifyOneDrive.textContent = state.scan ? 'Volver a verificar' : 'Verificar en OneDrive';
