@@ -205,6 +205,12 @@ body {
   height: 30px;
   padding: 0 11px;
   font-size: 12px;
+  gap: 6px;
+}
+
+.btn-xs .ic {
+  width: 15px;
+  height: 15px;
 }
 
 .btn-primary {

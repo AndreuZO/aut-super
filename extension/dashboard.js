@@ -567,7 +567,10 @@
               `<div class="progress-track"><div class="progress-fill ${miss ? 'has-missing' : ''}" style="width:${a.completionPct}%"></div></div>` +
               `<span class="auditor-count ${miss ? 'count-miss' : 'count-ok'}">${miss ? `Faltan ${a.missing}` : 'Completo ✓'}</span>` +
               (miss
-                ? `<button type="button" class="btn btn-teams btn-xs" data-teams-aud="${escapeHtml(a.auditor)}">Avisar</button>`
+                ? `<button type="button" class="btn btn-teams btn-xs" data-teams-aud="${escapeHtml(a.auditor)}" title="Copiar mensaje con los faltantes de ${escapeHtml(a.auditor)} para pegar en Teams">` +
+                    `<svg class="ic" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2.5" y="4" width="13" height="16" rx="2.5" fill="rgba(255,255,255,.2)" stroke="currentColor" stroke-width="1.8"/><path d="M6.5 9h5M9 9v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="18.5" cy="9.5" r="2.2" fill="currentColor"/><path d="M16 14h4a2 2 0 0 1 2 2v2.5a1.5 1.5 0 0 1-1.5 1.5H16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>` +
+                    `<span>Copiar para Teams</span>` +
+                  `</button>`
                 : `<button type="button" class="btn btn-xs" data-filter-aud="${escapeHtml(a.auditor)}">Ver</button>`) +
             `</div>`
           );
