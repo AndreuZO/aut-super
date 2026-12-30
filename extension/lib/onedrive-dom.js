@@ -127,12 +127,14 @@
     const modifiedText = modCell ? (modCell.innerText || modCell.textContent || '').trim() : '';
 
     // 4) Detección de subcarpetas (ícono folder o tamaño en "elementos/items" sin extensión)
+    // Evita leer rowEl.innerText (que provoca reflow de layout) en cada archivo con extensión conocida
     const iconCell = rowEl.querySelector('[data-automationid="field-DocIcon"]');
     const iconHtml = iconCell ? (iconCell.innerHTML || '') : '';
-    const rowText = (rowEl.innerText || rowEl.textContent || '');
-    const isFolder =
-      /folder/i.test(iconHtml) ||
-      (!RE_HAS_EXTENSION.test(name) && RE_FOLDER_SIZE.test(rowText));
+    let isFolder = /folder/i.test(iconHtml);
+    if (!isFolder && !RE_HAS_EXTENSION.test(name)) {
+      const rowText = rowEl.textContent || rowEl.innerText || '';
+      isFolder = RE_FOLDER_SIZE.test(rowText);
+    }
 
     const rowId = autoId || `row-${rowIndex || name}`;
     return {

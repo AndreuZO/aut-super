@@ -287,8 +287,10 @@
       }
     }
     const rect = target.getBoundingClientRect();
-    const clientX = Math.round(rect.left + Math.min(rect.width / 2, 60));
-    const clientY = Math.round(rect.top + rect.height / 2);
+    const rawX = Math.round(rect.left + Math.min(rect.width / 2, 60));
+    const rawY = Math.round(rect.top + rect.height / 2);
+    const clientX = Math.max(12, Math.min((window.innerWidth || 1200) - 12, rawX));
+    const clientY = Math.max(12, Math.min((window.innerHeight || 800) - 12, rawY));
     target.dispatchEvent(
       new MouseEvent('contextmenu', {
         bubbles: true,
@@ -325,28 +327,55 @@
     return null;
   }
 
+  async function ensureAllRowsSelected() {
+    const selectAll = DOM.findSelectAllCheckbox(document);
+    if (!selectAll) {
+      throw new Error('No se encontró el check "Seleccionar todo" en la tabla de iinvision.');
+    }
+    if (!selectAll.checked || !DOM.hasSelectedRows(document)) {
+      selectAll.click();
+      await sleep(280);
+      if (!selectAll.checked || !DOM.hasSelectedRows(document)) {
+        selectAll.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        await sleep(260);
+      }
+    }
+  }
+
   async function finishJob(projectId, payload) {
     disarmBridge(activeToken);
     activeToken = '';
+    const result = {
+      projectId,
+      ...payload,
+      completedAt: Date.now(),
+    };
     try {
-      await chrome.storage.local.set({
-        [RESULT_KEY]: {
-          projectId,
-          ...payload,
-          completedAt: Date.now(),
-        },
-      });
-    } catch (_) {
-      // ignore
-    }
-    try {
+      // Transferencia directa en memoria por IPC (0 escritura a disco, sin límite de 10 MB de storage.local)
       await chrome.runtime.sendMessage({
         type: 'IINVISION_EXPORT_COMPLETE',
         projectId,
-        ok: Boolean(payload && payload.ok),
+        ok: Boolean(result.ok),
+        result,
       });
     } catch (_) {
-      // ignore
+      // Respaldo a storage solo si falló el canal directo
+      try {
+        await chrome.storage.local.set({ [RESULT_KEY]: result });
+      } catch (storageErr) {
+        try {
+          await chrome.storage.local.set({
+            [RESULT_KEY]: {
+              projectId,
+              ok: false,
+              error: `El archivo Excel es demasiado grande para almacenamiento local: ${storageErr && storageErr.message ? storageErr.message : storageErr}`,
+              completedAt: Date.now(),
+            },
+          });
+        } catch (_) {
+          // ignore
+        }
+      }
     }
   }
 
@@ -389,6 +418,14 @@
 
       await reportProgress(projectId, 'searching', `Buscando proyecto ${projectId} en iinvision…`, 34);
       const beforeSnap = DOM.getGridSnapshot(document);
+
+      // Limpiar cualquier texto residual en campos hermanos de lote sin tocar el almacén (WH)
+      for (const siblingTa of DOM.findSiblingBatchTextareas(document, uiState.textarea)) {
+        if ((siblingTa.value || '').trim()) {
+          DOM.setInputValue(siblingTa, '');
+        }
+      }
+
       DOM.setInputValue(uiState.textarea, projectId);
       await sleep(160);
       uiState.searchBtn.click();
@@ -429,19 +466,7 @@
         56
       );
 
-      // Marcar check "Seleccionar todo" al costado de "Único"
-      const selectAll = DOM.findSelectAllCheckbox(document);
-      if (!selectAll) {
-        throw new Error('No se encontró el check "Seleccionar todo" en la tabla de iinvision.');
-      }
-      if (!selectAll.checked) {
-        selectAll.click();
-        await sleep(300);
-        if (!selectAll.checked) {
-          selectAll.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-          await sleep(250);
-        }
-      }
+      await ensureAllRowsSelected();
 
       // Armar el puente de captura en memoria ANTES de pulsar "Excel"
       const token = `as_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
@@ -458,10 +483,15 @@
       const exportPromise = waitForCapturedExport(token, 55000);
 
       // Abrir menú contextual (clic derecho en la tabla) y pulsar "Excel"
-      const excelMenuItem = await openExcelContextMenu(4500);
+      let excelMenuItem = await openExcelContextMenu(4500);
       if (cancelled) return;
-      if (!excelMenuItem) {
-        throw new Error('No se pudo abrir la opción "Excel" en el menú contextual de la tabla.');
+      if (excelMenuItem && DOM.isMenuItemDisabled(excelMenuItem)) {
+        // Reintentar selección si Kendo dejó "Excel" deshabilitado
+        await ensureAllRowsSelected();
+        excelMenuItem = await openExcelContextMenu(3500);
+      }
+      if (!excelMenuItem || DOM.isMenuItemDisabled(excelMenuItem)) {
+        throw new Error('No se pudo activar la opción "Excel" en el menú contextual de la tabla.');
       }
 
       await reportProgress(

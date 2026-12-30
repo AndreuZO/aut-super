@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Control de Cierre — EPC Perú",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "description": "Extrae el proyecto directo desde iinvision o importa el Excel, genera la tabla dinámica para correo y verifica evidencias Grado C/D y responsables en OneDrive. Todo 100% local.",
   "icons": {
     "16": "icons/icon16.png",

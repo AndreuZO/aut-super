@@ -568,21 +568,23 @@
     }
 
     // 2. Construir pivotCacheRecords1.xml (1 registro <r> por cada fila de datos en TAB2)
+    const sharedArr = new Array(maxCols);
+    for (let c = 0; c < maxCols; c++) sharedArr[c] = sharedByCol.get(c) || null;
     const recordsXml = dataRows
       .map((row) => {
-        const parts = [];
+        const parts = new Array(maxCols);
         for (let c = 0; c < maxCols; c++) {
           const raw = row[c] || '';
-          const shared = sharedByCol.get(c);
+          const shared = sharedArr[c];
           if (shared) {
             const key = raw === '' ? '__BLANK__' : isPureNumber(raw) ? `n:${raw}` : `s:${raw}`;
-            parts.push(`<x v="${shared.idxMap.get(key)}"/>`);
+            parts[c] = `<x v="${shared.idxMap.get(key)}"/>`;
           } else if (raw === '') {
-            parts.push('<m/>');
+            parts[c] = '<m/>';
           } else if (isPureNumber(raw)) {
-            parts.push(`<n v="${escXml(raw)}"/>`);
+            parts[c] = `<n v="${escXml(raw)}"/>`;
           } else {
-            parts.push(`<s v="${escXml(raw)}"/>`);
+            parts[c] = `<s v="${escXml(raw)}"/>`;
           }
         }
         return `<r>${parts.join('')}</r>`;
@@ -835,12 +837,15 @@
       .map((w, idx) => `<col min="${idx + 1}" max="${idx + 1}" width="${w}" customWidth="1"/>`)
       .join('');
 
-    const rowsXml = [];
-    // Fila 1: encabezados (estilo 1: gris oscuro #7A7A7A + texto blanco)
+    const colRefs = new Array(maxCols);
+    for (let c = 0; c < maxCols; c++) colRefs[c] = indexToColRef(c);
+
+    const rowsXml = new Array(dataRows.length + 1);
+    // Fila 1: encabezados (estilo 1: azul corporativo #4F81BD + texto blanco)
     const headCells = headers
-      .map((h, cIdx) => `<c r="${indexToColRef(cIdx)}1" s="1" t="s"><v>${sst.add(h)}</v></c>`)
+      .map((h, cIdx) => `<c r="${colRefs[cIdx]}1" s="1" t="s"><v>${sst.add(h)}</v></c>`)
       .join('');
-    rowsXml.push(`<row r="1" ht="20" customHeight="1">${headCells}</row>`);
+    rowsXml[0] = `<row r="1" ht="20" customHeight="1">${headCells}</row>`;
 
     for (let rIdx = 0; rIdx < dataRows.length; rIdx++) {
       const row = dataRows[rIdx];
@@ -849,7 +854,7 @@
       for (let cIdx = 0; cIdx < maxCols; cIdx++) {
         const raw = row[cIdx];
         if (raw === '') continue;
-        const ref = `${indexToColRef(cIdx)}${rowNum}`;
+        const ref = `${colRefs[cIdx]}${rowNum}`;
         if (isPureInt(raw)) {
           cells.push(`<c r="${ref}" s="2"><v>${raw}</v></c>`);
         } else if (isPureDecimal(raw)) {
@@ -858,10 +863,10 @@
           cells.push(`<c r="${ref}" s="0" t="s"><v>${sst.add(raw)}</v></c>`);
         }
       }
-      rowsXml.push(`<row r="${rowNum}">${cells.join('')}</row>`);
+      rowsXml[rIdx + 1] = `<row r="${rowNum}">${cells.join('')}</row>`;
     }
 
-    const lastCol = indexToColRef(maxCols - 1);
+    const lastCol = colRefs[maxCols - 1];
     const dimRef = `A1:${lastCol}${dataRows.length + 1}`;
 
     return (

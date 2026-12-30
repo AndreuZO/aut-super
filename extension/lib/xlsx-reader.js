@@ -341,16 +341,18 @@
     const data = input instanceof Uint8Array ? input : new Uint8Array(input);
     const entries = indexZip(data);
 
-    const wbXml = await readZipText(data, entries, 'xl/workbook.xml');
-    const relsXml = await readZipText(data, entries, 'xl/_rels/workbook.xml.rels');
-    const sstXml = await readZipText(data, entries, 'xl/sharedStrings.xml');
+    const [wbXml, relsXml, sstXml] = await Promise.all([
+      readZipText(data, entries, 'xl/workbook.xml'),
+      readZipText(data, entries, 'xl/_rels/workbook.xml.rels'),
+      readZipText(data, entries, 'xl/sharedStrings.xml'),
+    ]);
     if (!wbXml || !relsXml) {
       throw new Error('Estructura interna del archivo .xlsx incompleta.');
     }
 
     const sharedStrings = parseSharedStrings(sstXml);
     const relMap = {};
-    const relRe = /<Relationship\b([^>]*?)\/>/g;
+    const relRe = /<Relationship\b([^>]*?)\/?>/g;
     let relm;
     while ((relm = relRe.exec(relsXml)) !== null) {
       const attrs = parseAttrs(relm[1]);
@@ -361,20 +363,27 @@
       }
     }
 
-    const sheets = {};
-    const sheetNames = [];
-    const sheetRe = /<sheet\b([^>]*?)\/>/g;
+    const sheetSpecs = [];
+    const sheetRe = /<sheet\b([^>]*?)\/?>/g;
     let shm;
     while ((shm = sheetRe.exec(wbXml)) !== null) {
       const attrs = parseAttrs(shm[1]);
-      const name = attrs.name || `Sheet${sheetNames.length + 1}`;
+      const name = attrs.name || `Sheet${sheetSpecs.length + 1}`;
       const rid = attrs['r:id'] || attrs.id;
       const target = relMap[rid];
       if (!target) continue;
-      const sheetXml = await readZipText(data, entries, target);
-      if (!sheetXml) continue;
+      sheetSpecs.push({ name, target });
+    }
+
+    const sheetXmls = await Promise.all(sheetSpecs.map((s) => readZipText(data, entries, s.target)));
+    const sheets = {};
+    const sheetNames = [];
+    for (let i = 0; i < sheetSpecs.length; i++) {
+      const xml = sheetXmls[i];
+      if (!xml) continue;
+      const name = sheetSpecs[i].name;
       sheetNames.push(name);
-      sheets[name] = parseWorksheet(sheetXml, sharedStrings);
+      sheets[name] = parseWorksheet(xml, sharedStrings);
     }
 
     if (!sheetNames.length) {

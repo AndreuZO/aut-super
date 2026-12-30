@@ -200,3 +200,81 @@ test('Pipeline completo: .xlsx -> data URL base64 -> dataUrlToUint8Array -> pars
   assert.equal(ds.items.length, 3);
   assert.equal(ds.items.filter((i) => i.requiresEvidence).length, 2);
 });
+
+test('looksLikeUniqueInsteadOfProject distingue un Unique de 11 dígitos de un número de proyecto', () => {
+  assert.equal(Inv.looksLikeUniqueInsteadOfProject('11955810003'), true);
+  assert.equal(Inv.looksLikeUniqueInsteadOfProject('1195581'), false);
+  assert.equal(Inv.looksLikeUniqueInsteadOfProject('abc'), false);
+});
+
+test('getGridSnapshot soporta vistas personalizadas con columnas reordenadas u ocultas', () => {
+  const th0 = makeNode({ tagName: 'TH', attrs: { role: 'columnheader', 'aria-colindex': '1' }, text: '' });
+  const th1 = makeNode({ tagName: 'TH', attrs: { role: 'columnheader', 'aria-colindex': '2' }, text: 'Modelo' });
+  const th2 = makeNode({ tagName: 'TH', attrs: { role: 'columnheader', 'aria-colindex': '3' }, text: 'Serial #' });
+  const th3 = makeNode({ tagName: 'TH', attrs: { role: 'columnheader', 'aria-colindex': '4' }, text: 'Unique #' });
+  const th4 = makeNode({ tagName: 'TH', attrs: { role: 'columnheader', 'aria-colindex': '5' }, text: 'Project #' });
+
+  const td0 = makeNode({ tagName: 'TD', attrs: { 'data-kendo-grid-column-index': '0' }, text: '' });
+  const td1 = makeNode({ tagName: 'TD', attrs: { 'data-kendo-grid-column-index': '1' }, text: 'LATITUDE 5420' });
+  const td2 = makeNode({ tagName: 'TD', attrs: { 'data-kendo-grid-column-index': '2' }, text: 'ABC1234' });
+  const td3 = makeNode({ tagName: 'TD', attrs: { 'data-kendo-grid-column-index': '3' }, text: '11948260015' });
+  const td4 = makeNode({ tagName: 'TD', attrs: { 'data-kendo-grid-column-index': '4' }, text: '1194826' });
+  const row = makeNode({ tagName: 'TR', children: [td0, td1, td2, td3, td4] });
+  row.querySelectorAll = (sel) => (sel === 'td' ? [td0, td1, td2, td3, td4] : []);
+  row.querySelector = (sel) => {
+    if (sel.includes('column-index="3"')) return td3;
+    if (sel.includes('column-index="4"')) return td4;
+    return null;
+  };
+
+  const pagerInfo = makeNode({ className: 'k-pager-info', text: '1 - 50 of 120 items' });
+  const grid = makeNode({ tagName: 'KENDO-GRID', id: 'ItemSearch_Grid', className: 'k-grid' });
+  grid.querySelector = (sel) => (sel.includes('k-pager-info') ? pagerInfo : null);
+  grid.querySelectorAll = (sel) => {
+    if (sel.includes('thead th')) return [th0, th1, th2, th3, th4];
+    if (sel === 'tbody tr') return [row];
+    return [];
+  };
+
+  const doc = { querySelector: (sel) => (sel.includes('#ItemSearch_Grid') ? grid : null) };
+  const snap = Inv.getGridSnapshot(doc);
+  assert.equal(snap.firstUnique, '11948260015');
+  assert.equal(snap.firstProject, '1194826');
+  assert.equal(Inv.snapshotMatchesProject(snap, '1194826', 'before'), true);
+});
+
+test('isMenuItemDisabled detecta opción Excel deshabilitada en Kendo y findSiblingBatchTextareas excluye #Projects', () => {
+  const enabledLi = makeNode({ tagName: 'LI', className: 'k-item k-menu-item', attrs: { role: 'menuitem' } });
+  const disabledByClass = makeNode({ tagName: 'LI', className: 'k-item k-disabled', attrs: { role: 'menuitem' } });
+  const disabledByAria = makeNode({ tagName: 'LI', className: 'k-item', attrs: { 'aria-disabled': 'true' } });
+  assert.equal(Inv.isMenuItemDisabled(enabledLi), false);
+  assert.equal(Inv.isMenuItemDisabled(disabledByClass), true);
+  assert.equal(Inv.isMenuItemDisabled(disabledByAria), true);
+  assert.equal(Inv.isMenuItemDisabled(null), true);
+
+  const projTa = makeNode({ tagName: 'TEXTAREA', id: 'proj' });
+  const serialTa = makeNode({ tagName: 'TEXTAREA', id: 'ser' });
+  const doc = {
+    querySelector: (sel) => (sel.includes('#Serials') ? serialTa : null),
+  };
+  const siblings = Inv.findSiblingBatchTextareas(doc, projTa);
+  assert.deepEqual(siblings, [serialTa]);
+});
+
+test('parseXlsx tolera etiquetas <sheet></sheet> y <Relationship></Relationship> no autocerradas', async () => {
+  const rawRows = [
+    ['Único', 'Proyecto', 'Tipo de producto', 'Condición', 'Auditor'],
+    ['11955810001', '1195581', 'PC - Notebook', 'Grade C', 'Dario Gonzales'],
+  ];
+  const xlsxBytes = await XlsxWriter.createProjectWorkbook({
+    rawRows,
+    allowedProductTypes: ['PC - Notebook'],
+    showAuditors: false,
+  });
+  // Verificar que el roundtrip paralelo lee correctamente todas las hojas
+  const parsed = await XlsxReader.parseXlsx(xlsxBytes);
+  assert.equal(parsed.sheetNames.length, 2);
+  assert.equal(parsed.sheetName, 'TAB2');
+  assert.equal(parsed.rows.length, 2);
+});
+

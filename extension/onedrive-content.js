@@ -11,7 +11,6 @@
   const PROGRESS_KEY = 'autSuperScanProgress';
   const SCANS_KEY = 'autSuperScans';
   const LAST_SCAN_KEY = 'autSuperLastScan';
-  const PENDING_TTL_MS = 3 * 60 * 1000;
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -198,12 +197,12 @@
     const scans = (data && data[SCANS_KEY]) || {};
     scans[projectKey] = payload;
 
-    // Mantener máximo 25 proyectos recientes en storage local
+    // Mantener máximo 10 proyectos recientes en storage local para mantenerlo ligero y rápido
     const keys = Object.keys(scans);
-    if (keys.length > 25) {
+    if (keys.length > 10) {
       keys
         .sort((a, b) => (scans[b].scannedAt || 0) - (scans[a].scannedAt || 0))
-        .slice(25)
+        .slice(10)
         .forEach((k) => delete scans[k]);
     }
 
@@ -291,7 +290,7 @@
       await saveScanResult(proj, payload);
 
       if (isAuto) {
-        // Avisar al service worker para cerrar la pestaña silenciosa en segundo plano
+        // Avisar al service worker para cerrar la pestaña temporal y devolver el foco al tablero
         chrome.runtime.sendMessage({ type: 'SCAN_COMPLETE', projectId: proj }).catch(() => {});
       } else {
         await chrome.storage.local.remove([PENDING_KEY, PROGRESS_KEY]);
@@ -313,10 +312,24 @@
         ui.toastMsg.textContent = `✓ ${result.items.length} elementos leídos y enviados al tablero (sin descargas).`;
       }
     } catch (err) {
+      const errMsg = err && err.message ? err.message : String(err);
       ui.pill.classList.remove('as-busy');
       ui.pill.classList.add('as-warn');
       ui.pillText.textContent = 'Error al leer';
-      ui.toastMsg.textContent = `No se pudo completar la lectura: ${err && err.message ? err.message : err}`;
+      ui.toastMsg.textContent = `No se pudo completar la lectura: ${errMsg}`;
+      if (isAuto) {
+        await chrome.storage.local.set({
+          [PROGRESS_KEY]: {
+            projectId: proj,
+            phase: 'error',
+            error: errMsg,
+            count: 0,
+            pct: 0,
+            updatedAt: Date.now(),
+          },
+        }).catch(() => {});
+        chrome.runtime.sendMessage({ type: 'SCAN_COMPLETE', projectId: proj }).catch(() => {});
+      }
     } finally {
       ui.btnScan.disabled = false;
       scanning = false;

@@ -278,9 +278,13 @@
         const parsed = await Xlsx.parseXlsx(buf);
         rows = parsed.rows;
         sheetName = parsed.sheetName;
-      } else {
+      } else if (lower.endsWith('.xls')) {
+        throw new Error('Formato Excel antiguo (.xls). Guárdalo como .xlsx desde Excel o expórtalo directo desde iinvision.');
+      } else if (lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.txt')) {
         const text = await file.text();
         rows = Xlsx.parseDelimitedText(text);
+      } else {
+        throw new Error('Formato no compatible. Selecciona un archivo .xlsx o .csv descargado de iinvision.');
       }
 
       await loadParsedRows({ rows, fileName: file.name, sheetName, autoVerifyOneDrive: false });
@@ -354,7 +358,11 @@
     if (state.extractingIinvision) return;
     const projectId = IinvisionDom ? IinvisionDom.normalizeProjectInput(rawInput) : String(rawInput || '').trim();
     if (!projectId) {
-      showToast('Ingresa un número de proyecto válido (ej. 1195581)');
+      if (IinvisionDom && IinvisionDom.looksLikeUniqueInsteadOfProject(rawInput)) {
+        showToast('Eso parece un código Unique (11 dígitos); ingresa solo el número de proyecto (ej. 1195581)');
+      } else {
+        showToast('Ingresa un número de proyecto válido (ej. 1195581)');
+      }
       if (sourceInputEl) sourceInputEl.focus();
       return;
     }
@@ -744,6 +752,16 @@
       showToast('Se cerró la pestaña de OneDrive antes de terminar.');
       return;
     }
+    if (prog.phase === 'error') {
+      stopScanAnimation();
+      renderVerificationPanel();
+      const errMsg = prog.error || 'No se pudo completar la verificación en OneDrive.';
+      el.oneDriveNotice.className = 'banner banner-err';
+      el.oneDriveNotice.textContent = errMsg;
+      el.oneDriveNotice.hidden = false;
+      showToast(errMsg);
+      return;
+    }
     const pct = Math.max(18, Math.min(96, prog.pct || 25));
     el.scanAnimBar.style.width = `${pct}%`;
 
@@ -1043,7 +1061,7 @@
       const who = e.uploaders && e.uploaders.length ? ` · Subió: ${escapeHtml(e.uploaders.join(', '))}` : '';
       listItems.push(
         `<li>` +
-          `<a class="unique-link" href="${escapeHtml(e.iinvisionUrl || `https://iinvision.epcglobalsolutions.com/Item/Details/${e.unique}`)}" target="_blank" rel="noopener noreferrer">${escapeHtml(e.unique)}</a>` +
+          `<a class="unique-link" href="${escapeHtml(e.iinvisionUrl || `${Core.IINVISION_ITEM_BASE}${e.unique}`)}" target="_blank" rel="noopener noreferrer">${escapeHtml(e.unique)}</a>` +
           `<span class="notice-extra-tag">${escapeHtml(e.categoryLabel || e.excelGrade || 'Fuera de alcance')}</span>` +
           `<span class="notice-extra-meta">${escapeHtml(media)}${who}</span>` +
         `</li>`
@@ -1498,6 +1516,18 @@
       return true;
     }
     return false;
+  }
+
+  // ---------- Recepción directa en memoria desde iinvision (sin disco ni cuota de 10 MB) ----------
+  if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      if (msg && msg.type === 'IINVISION_RESULT' && msg.result) {
+        sendResponse({ received: true });
+        applyIncomingIinvisionResult(msg.result);
+        return false;
+      }
+      return false;
+    });
   }
 
   // ---------- Escucha en vivo de progreso y resultado desde iinvision y OneDrive ----------

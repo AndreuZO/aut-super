@@ -189,9 +189,11 @@ async function consultarTrabajoIinvision(senderTabId) {
 }
 
 /**
- * Devuelve el foco al tablero de Aut Super y cierra la pestaña temporal de iinvision.
+ * Entrega el resultado de iinvision directamente al tablero por IPC en memoria (sin saturar storage.local),
+ * devuelve el foco al tablero y cierra la pestaña temporal de iinvision.
+ * @param {object|null} [result]
  */
-async function finalizarExtraccionIinvision() {
+async function finalizarExtraccionIinvision(result) {
   const data = await chrome.storage.local.get([PENDING_IINVISION_KEY]);
   const pending = data && data[PENDING_IINVISION_KEY];
   const invTabId = pending && pending.iinvisionTabId;
@@ -199,12 +201,44 @@ async function finalizarExtraccionIinvision() {
   const dashWinId = pending && pending.dashboardWindowId;
 
   await chrome.storage.local.remove([PENDING_IINVISION_KEY, IINVISION_PROGRESS_KEY]);
+
   if (dashId != null) {
     await chrome.tabs.update(dashId, { active: true }).catch(() => {});
   }
   if (dashWinId != null) {
     await chrome.windows.update(dashWinId, { focused: true }).catch(() => {});
   }
+
+  // Entregar resultado directamente en memoria al tablero (evita límite de 10 MB de storage.local)
+  if (result) {
+    let delivered = false;
+    if (dashId != null) {
+      try {
+        const ack = await chrome.tabs.sendMessage(dashId, { type: 'IINVISION_RESULT', result });
+        delivered = Boolean(ack && ack.received);
+      } catch (_) {
+        delivered = false;
+      }
+    }
+    if (!delivered) {
+      try {
+        await chrome.storage.local.set({ [IINVISION_RESULT_KEY]: result });
+      } catch (err) {
+        if (dashId != null) {
+          await chrome.tabs.sendMessage(dashId, {
+            type: 'IINVISION_RESULT',
+            result: {
+              projectId: result.projectId || '',
+              ok: false,
+              error: `No se pudo transferir el Excel: ${err && err.message ? err.message : err}`,
+              completedAt: Date.now(),
+            },
+          }).catch(() => {});
+        }
+      }
+    }
+  }
+
   if (invTabId != null) {
     await chrome.tabs.remove(invTabId).catch(() => {});
   }
@@ -282,7 +316,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const data = await chrome.storage.local.get([PENDING_KEY]);
       const pending = data && data[PENDING_KEY];
       if (!pending || pending.backgroundTabId !== tabId) return { active: false };
-      if (Date.now() - (pending.requestedAt || 0) > 3 * 60 * 1000) {
+      if (Date.now() - (pending.requestedAt || 0) > IINVISION_JOB_TTL_MS) {
         await chrome.storage.local.remove([PENDING_KEY, PROGRESS_KEY]);
         return { active: false };
       }
@@ -326,8 +360,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
-  if (msg.type === 'IINVISION_EXPORT_COMPLETE' || msg.type === 'CANCEL_IINVISION_REVIEW') {
-    finalizarExtraccionIinvision().then(() => sendResponse({ ok: true }));
+  if (msg.type === 'IINVISION_EXPORT_COMPLETE') {
+    finalizarExtraccionIinvision(msg.result || null).then(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  if (msg.type === 'CANCEL_IINVISION_REVIEW') {
+    finalizarExtraccionIinvision(null).then(() => sendResponse({ ok: true }));
     return true;
   }
 
