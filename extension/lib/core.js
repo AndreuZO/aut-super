@@ -333,47 +333,59 @@
   }
 
   /**
-   * Genera HTML idéntico al portapapeles nativo de Microsoft Excel (PivotStyleMedium9, Office #4F81BD).
-   * Respeta altura exacta de fila (15.0pt / 20px), alineación de encabezados, indentación de 1 nivel,
-   * sin bgcolor ni fondos blancos forzados para conservar los colores exactos en Outlook modo claro y oscuro.
+   * Genera HTML nativo de Microsoft Excel (PivotStyleMedium9, Office #4F81BD) para portapapeles de correo.
+   * Regla clave para Outlook (Nuevo Outlook / OWA / Clásico en modo claro y oscuro):
+   * - `<td>` lleva SOLO fondo (`background-color`), bordes, altura exacta (15.0pt / 20px) y alineación — NUNCA `color:`.
+   *   Así el motor RoosterJS de Outlook aplica `getDarkColor('#4F81BD') = #5788C4` y `getDarkColor('#DCE6F1') = #323A43`
+   *   exactamente igual que al copiar directo desde Excel (evitando el celeste lavado `#9CC9FF`).
+   * - Cada celda envuelve su texto en un `<span>` con `Calibri, sans-serif`, `11.0pt`, peso y color,
+   *   preservando la fuente Calibri incluso si Outlook usa "Combinar formato".
+   * - Sin `<html>`/`<body>` anidados porque `DataTransfer.setData('text/html', ...)` en Chrome los envuelve en CF_HTML.
    * @param {object} pivot Resultado de buildPivotTable()
    * @param {{ showAuditors?: boolean }} [options]
    * @returns {string}
    */
   function buildPivotEmailHtml(pivot, options) {
     const showAuditors = Boolean(options && options.showAuditors);
-    const font = 'Calibri, sans-serif';
-    const baseTd = `padding-top:1px;padding-right:1px;padding-left:1px;font-family:${font};font-size:11.0pt;vertical-align:bottom;white-space:nowrap;`;
-    const colAWidth = showAuditors ? 210 : 155;
-    const colBWidth = 145;
+    const font = 'Calibri,sans-serif';
+    const colAWidth = showAuditors ? 210 : 142;
+    const colBWidth = 132;
     const totalWidth = colAWidth + colBWidth;
     const colAPt = Math.round(colAWidth * 0.75);
     const colBPt = Math.round(colBWidth * 0.75);
     const totalPt = colAPt + colBPt;
 
+    const baseTd = 'padding:1px 4px 1px 2px;vertical-align:bottom;white-space:nowrap;mso-ignore:padding;';
+    const hdTd = `${baseTd}text-align:left;border-top:.5pt solid #4F81BD;border-bottom:.5pt solid #4F81BD;background-color:#4F81BD;mso-pattern:#4F81BD none;`;
+    const projTdL = `${baseTd}text-align:left;background-color:#DCE6F1;mso-pattern:#DCE6F1 none;`;
+    const projTdR = `${baseTd}text-align:right;background-color:#DCE6F1;mso-pattern:#DCE6F1 none;`;
+    const gradeTdL = `${baseTd}text-align:left;padding-left:12px;mso-char-indent-count:1;`;
+    const gradeTdR = `${baseTd}text-align:right;`;
+    const audTdL = `${baseTd}text-align:left;padding-left:24px;mso-char-indent-count:2;`;
+    const audTdR = `${baseTd}text-align:right;`;
+    const totTdL = `${baseTd}text-align:left;border-top:.5pt solid #4F81BD;border-bottom:1.0pt solid #4F81BD;`;
+    const totTdR = `${baseTd}text-align:right;border-top:.5pt solid #4F81BD;border-bottom:1.0pt solid #4F81BD;`;
+
+    const spanWhiteBold = `font-family:${font};font-size:11.0pt;font-weight:700;color:#FFFFFF;`;
+    const spanDarkBold = `font-family:${font};font-size:11.0pt;font-weight:700;color:#000000;`;
+    const spanDarkNorm = `font-family:${font};font-size:11.0pt;font-weight:400;color:#000000;`;
+
+    const cellText = (text, spanStyle) => `<span style="${spanStyle}">${escHtml(text)}</span>`;
     const rows = [];
 
     // Fila encabezado (Etiquetas de fila | Cuenta de Único — ambos alineados a la izquierda igual que Excel)
-    const hdStyle = `${baseTd}color:white;font-weight:700;text-align:left;border-top:.5pt solid #4F81BD;border-bottom:.5pt solid #4F81BD;background:#4F81BD;mso-pattern:black none;`;
     rows.push(
       '<tr height="20" style="height:15.0pt">' +
-        `<td height="20" class="xlHeader" style="height:15.0pt;width:${colAPt}pt;${hdStyle}">Etiquetas de fila</td>` +
-        `<td class="xlHeader" style="width:${colBPt}pt;${hdStyle}">Cuenta de Único</td>` +
+        `<td height="20" width="${colAWidth}" style="height:15.0pt;width:${colAPt}pt;${hdTd}">${cellText('Etiquetas de fila', spanWhiteBold)}</td>` +
+        `<td width="${colBWidth}" style="width:${colBPt}pt;${hdTd}">${cellText('Cuenta de Único', spanWhiteBold)}</td>` +
       '</tr>'
     );
-
-    const projLStyle = `${baseTd}color:black;font-weight:700;text-align:left;background:#DCE6F1;mso-pattern:black none;`;
-    const projRStyle = `${baseTd}color:black;font-weight:700;text-align:right;background:#DCE6F1;mso-pattern:black none;`;
-    const gradeLStyle = `${baseTd}font-weight:700;text-align:left;padding-left:10px;mso-char-indent-count:1;`;
-    const gradeRStyle = `${baseTd}font-weight:700;text-align:right;`;
-    const audLStyle = `${baseTd}font-weight:400;text-align:left;padding-left:20px;mso-char-indent-count:2;`;
-    const audRStyle = `${baseTd}font-weight:400;text-align:right;`;
 
     for (const proj of pivot.projects) {
       rows.push(
         '<tr height="20" style="height:15.0pt">' +
-          `<td height="20" class="xlProjL" style="height:15.0pt;${projLStyle}">${escHtml(proj.project)}</td>` +
-          `<td class="xlProjR" style="${projRStyle}">${proj.total}</td>` +
+          `<td height="20" style="height:15.0pt;${projTdL}">${cellText(proj.project, spanDarkBold)}</td>` +
+          `<td style="${projTdR}">${cellText(proj.total, spanDarkBold)}</td>` +
         '</tr>'
       );
 
@@ -381,8 +393,8 @@
         const gradeLabel = gr.grade === '(Sin grado)' ? '(en blanco)' : gr.grade;
         rows.push(
           '<tr height="20" style="height:15.0pt">' +
-            `<td height="20" class="xlGradeL" style="height:15.0pt;${gradeLStyle}">${escHtml(gradeLabel)}</td>` +
-            `<td class="xlGradeR" style="${gradeRStyle}">${gr.total}</td>` +
+            `<td height="20" style="height:15.0pt;${gradeTdL}">${cellText(gradeLabel, spanDarkBold)}</td>` +
+            `<td style="${gradeTdR}">${cellText(gr.total, spanDarkBold)}</td>` +
           '</tr>'
         );
 
@@ -391,8 +403,8 @@
             const audLabel = aud.auditor === '(Sin auditor)' ? '(en blanco)' : aud.auditor;
             rows.push(
               '<tr height="20" style="height:15.0pt">' +
-                `<td height="20" class="xlAudL" style="height:15.0pt;${audLStyle}">${escHtml(audLabel)}</td>` +
-                `<td class="xlAudR" style="${audRStyle}">${aud.total}</td>` +
+                `<td height="20" style="height:15.0pt;${audTdL}">${cellText(audLabel, spanDarkNorm)}</td>` +
+                `<td style="${audTdR}">${cellText(aud.total, spanDarkNorm)}</td>` +
               '</tr>'
             );
           }
@@ -401,37 +413,20 @@
     }
 
     // Fila Total general con bordes exactos de Excel PivotStyleMedium9
-    const totLStyle = `${baseTd}font-weight:700;text-align:left;border-top:.5pt solid #4F81BD;border-bottom:1.0pt solid #4F81BD;`;
-    const totRStyle = `${baseTd}font-weight:700;text-align:right;border-top:.5pt solid #4F81BD;border-bottom:1.0pt solid #4F81BD;`;
     rows.push(
       '<tr height="20" style="height:15.0pt">' +
-        `<td height="20" class="xlTotL" style="height:15.0pt;${totLStyle}">Total general</td>` +
-        `<td class="xlTotR" style="${totRStyle}">${pivot.grandTotal}</td>` +
+        `<td height="20" style="height:15.0pt;${totTdL}">${cellText('Total general', spanDarkBold)}</td>` +
+        `<td style="${totTdR}">${cellText(pivot.grandTotal, spanDarkBold)}</td>` +
       '</tr>'
     );
 
-    const styleBlock =
-      '<style><!--' +
-      `td{${baseTd}}` +
-      `.xlHeader{${hdStyle}}` +
-      `.xlProjL{${projLStyle}}` +
-      `.xlProjR{${projRStyle}}` +
-      `.xlGradeL{${gradeLStyle}}` +
-      `.xlGradeR{${gradeRStyle}}` +
-      `.xlAudL{${audLStyle}}` +
-      `.xlAudR{${audRStyle}}` +
-      `.xlTotL{${totLStyle}}` +
-      `.xlTotR{${totRStyle}}` +
-      '--></style>';
-
     return (
-      '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">' +
-      `<head><meta charset="utf-8">${styleBlock}</head>` +
-      '<body><!--StartFragment-->' +
-      `<table border="0" cellpadding="0" cellspacing="0" width="${totalWidth}" style="border-collapse:collapse;table-layout:fixed;width:${totalPt}pt">` +
+      '<meta http-equiv="Content-Type" content="text/html; charset=utf-8">' +
+      '<meta name="ProgId" content="Excel.Sheet">' +
+      '<meta name="Generator" content="Microsoft Excel 15">' +
+      `<table border="0" cellpadding="0" cellspacing="0" width="${totalWidth}" style="border-collapse:collapse;table-layout:fixed;width:${totalPt}pt;font-family:${font};font-size:11.0pt;">` +
       `<colgroup><col width="${colAWidth}" style="width:${colAPt}pt"><col width="${colBWidth}" style="width:${colBPt}pt"></colgroup>` +
-      `<tbody>${rows.join('')}</tbody></table>` +
-      '<!--EndFragment--></body></html>'
+      `<tbody>${rows.join('')}</tbody></table>`
     );
   }
 

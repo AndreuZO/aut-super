@@ -346,6 +346,8 @@
 
   /**
    * Copia la tabla dinámica en formato HTML nativo de Excel para pegar directo con Ctrl+V en el correo.
+   * Usa el evento síncrono `copy` con DataTransfer.setData('text/html', html) como método principal
+   * para evitar que el sanitizador de Chrome (`navigator.clipboard.write`) elimine ProgId=Excel.Sheet y estilos mso-*.
    */
   async function copyPivotHtmlForEmail() {
     const pivot = getCurrentPivot();
@@ -353,18 +355,59 @@
     const html = Core.buildPivotEmailHtml(pivot, { showAuditors: state.showAuditorsInPivot });
     const tsv = buildPivotTsv(pivot);
 
+    let copied = false;
+    const onCopy = (e) => {
+      if (!e.clipboardData) return;
+      e.preventDefault();
+      e.clipboardData.setData('text/html', html);
+      e.clipboardData.setData('text/plain', tsv);
+      copied = true;
+    };
+
+    document.addEventListener('copy', onCopy, { once: true });
     try {
-      if (navigator.clipboard && typeof ClipboardItem === 'function') {
-        await navigator.clipboard.write([
-          new ClipboardItem({
-            'text/html': new Blob([html], { type: 'text/html' }),
-            'text/plain': new Blob([tsv], { type: 'text/plain' }),
-          }),
-        ]);
-      } else {
-        throw new Error('fallback');
+      const sel = window.getSelection();
+      let tempNode = null;
+      if (!sel || sel.isCollapsed) {
+        tempNode = document.createElement('span');
+        tempNode.textContent = '.';
+        tempNode.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+        document.body.append(tempNode);
+        const range = document.createRange();
+        range.selectNodeContents(tempNode);
+        if (sel) {
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+      }
+      document.execCommand('copy');
+      if (tempNode) {
+        if (sel) sel.removeAllRanges();
+        tempNode.remove();
       }
     } catch (_) {
+      // fallback abajo
+    } finally {
+      document.removeEventListener('copy', onCopy);
+    }
+
+    if (!copied) {
+      try {
+        if (navigator.clipboard && typeof ClipboardItem === 'function') {
+          await navigator.clipboard.write([
+            new ClipboardItem({
+              'text/html': new Blob([html], { type: 'text/html' }),
+              'text/plain': new Blob([tsv], { type: 'text/plain' }),
+            }),
+          ]);
+          copied = true;
+        }
+      } catch (_) {
+        // último respaldo DOM
+      }
+    }
+
+    if (!copied) {
       const holder = document.createElement('div');
       holder.contentEditable = 'true';
       holder.style.position = 'fixed';

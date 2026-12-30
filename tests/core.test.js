@@ -54,16 +54,31 @@ test('buildPivotEmailHtml genera HTML de portapapeles exacto de Excel (15pt, #4F
   const ds = Core.normalizeIinvisionRows(SAMPLE_ROWS_ES);
   const pivot = Core.buildPivotTable(ds.items);
   const html = Core.buildPivotEmailHtml(pivot, { showAuditors: false });
-  assert.ok(html.includes('xmlns:x="urn:schemas-microsoft-com:office:excel"'));
+  assert.ok(html.includes('<meta name="ProgId" content="Excel.Sheet">'));
+  assert.ok(!html.includes('<html'), 'No debe anidar <html> dentro del fragmento CF_HTML');
   assert.ok(html.includes('height:15.0pt'));
-  assert.ok(html.includes('background:#4F81BD'));
-  assert.ok(html.includes('background:#DCE6F1'));
+  assert.ok(html.includes('background-color:#4F81BD'));
+  assert.ok(html.includes('background-color:#DCE6F1'));
   assert.ok(!html.includes('bgcolor='));
+  assert.ok(!html.includes('border:none'), 'No usar border:none para evitar que Outlook inyecte bordes grises #d4d4d4');
   assert.ok(html.includes('Etiquetas de fila'));
   assert.ok(html.includes('Cuenta de Único'));
   assert.ok(html.includes('1200733'));
   assert.ok(html.includes('Total general'));
   assert.ok(!html.includes('Dario Gonzales'));
+
+  // Verificar invariante crítico de Outlook Dark Mode (RoosterJS):
+  // Ningún <td> puede llevar la propiedad CSS `color:` (solo `background-color:`), para evitar comparingColor -> #9CC9FF
+  const tdTags = [...html.matchAll(/<td\b([^>]*)>/gi)];
+  assert.ok(tdTags.length >= 6, 'Debe generar las celdas de encabezado, proyecto, grados y total');
+  for (const m of tdTags) {
+    const attrs = m[1];
+    assert.ok(!/(?:^|[;"'\s])color\s*:/i.test(attrs), `<td> no debe contener color: inline (${attrs})`);
+  }
+
+  // Cada celda debe envolver su texto en <span> con fuente Calibri 11pt
+  assert.ok(html.includes('<span style="font-family:Calibri,sans-serif;font-size:11.0pt;font-weight:700;color:#FFFFFF;">Etiquetas de fila</span>'));
+  assert.ok(html.includes('<span style="font-family:Calibri,sans-serif;font-size:11.0pt;font-weight:700;color:#000000;">Total general</span>'));
 
   const htmlWithAud = Core.buildPivotEmailHtml(pivot, { showAuditors: true });
   assert.ok(htmlWithAud.includes('Dario Gonzales'));
