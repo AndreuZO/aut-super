@@ -1,11 +1,18 @@
 // Service worker minimalista de Aut Super:
 // 1. Abre o enfoca el tablero principal (dashboard.html).
-// 2. Coordina la verificación silenciosa en segundo plano de OneDrive sin cambiar de pestaña ni abrir ventanas.
+// 2. Coordina la extracción automática del Excel en iinvision (/Item) en una pestaña temporal.
+// 3. Coordina la verificación en OneDrive cerrando la pestaña temporal y volviendo al tablero al terminar.
 // 0 llamadas de red, permiso único: storage.
 'use strict';
 
 const PENDING_KEY = 'autSuperPendingScan';
 const PROGRESS_KEY = 'autSuperScanProgress';
+
+const PENDING_IINVISION_KEY = 'autSuperPendingIinvision';
+const IINVISION_PROGRESS_KEY = 'autSuperIinvisionProgress';
+const IINVISION_RESULT_KEY = 'autSuperIinvisionResult';
+const IINVISION_ITEM_URL = 'https://iinvision.epcglobalsolutions.com/Item';
+const IINVISION_JOB_TTL_MS = 5 * 60 * 1000;
 
 /**
  * Abre el tablero principal de Aut Super (o enfoca una pestaña ya abierta de la propia extensión).
@@ -32,14 +39,12 @@ async function abrirTablero(projectId) {
   await chrome.tabs.create({ url });
 }
 
+// ---------- Coordinación de OneDrive ----------
+
 /**
  * Inicia un escaneo automático abriendo la carpeta de OneDrive en una pestaña activa temporal
  * para que SharePoint cargue todos los lotes (30, 60, 90, 168+) a máxima velocidad sin bloqueos de Chrome.
  * Al terminar, devuelve automáticamente el foco al tablero y cierra la pestaña temporal.
- * @param {string} projectId
- * @param {string} url
- * @param {number|null} [dashboardTabId]
- * @param {number|null} [dashboardWindowId]
  */
 async function iniciarEscaneoSilencioso(projectId, url, dashboardTabId, dashboardWindowId) {
   const prev = await chrome.storage.local.get([PENDING_KEY]);
@@ -48,7 +53,6 @@ async function iniciarEscaneoSilencioso(projectId, url, dashboardTabId, dashboar
     await chrome.tabs.remove(prevTabId).catch(() => {});
   }
 
-  // Abrir OneDrive en pestaña activa temporal para que Chrome no congele la paginación de SharePoint
   const tab = await chrome.tabs.create({ url, active: true });
   const now = Date.now();
   await chrome.storage.local.set({
@@ -114,9 +118,6 @@ async function finalizarEscaneoSilencioso() {
   }
 }
 
-/**
- * Enfoca la pestaña de escaneo en OneDrive (si el usuario regresó al tablero y desea verla).
- */
 async function enfocarPestanaEscaneo() {
   const data = await chrome.storage.local.get([PENDING_KEY]);
   const bgId = data && data[PENDING_KEY] && data[PENDING_KEY].backgroundTabId;
@@ -127,18 +128,111 @@ async function enfocarPestanaEscaneo() {
   return { ok: false };
 }
 
+// ---------- Coordinación de iinvision (/Item -> Excel) ----------
+
+/**
+ * Abre una pestaña temporal en iinvision (/Item) para buscar el proyecto y capturar su Excel.
+ * Solo esa pestaña temporal ejecutará la automatización (validada por tabId).
+ */
+async function iniciarExtraccionIinvision(projectId, autoVerifyOneDrive, dashboardTabId, dashboardWindowId) {
+  const prev = await chrome.storage.local.get([PENDING_IINVISION_KEY, PENDING_KEY]);
+  const prevInvTabId = prev && prev[PENDING_IINVISION_KEY] && prev[PENDING_IINVISION_KEY].iinvisionTabId;
+  if (prevInvTabId != null) {
+    await chrome.tabs.remove(prevInvTabId).catch(() => {});
+  }
+  const prevOdTabId = prev && prev[PENDING_KEY] && prev[PENDING_KEY].backgroundTabId;
+  if (prevOdTabId != null) {
+    await chrome.tabs.remove(prevOdTabId).catch(() => {});
+  }
+
+  await chrome.storage.local.remove([PENDING_KEY, PROGRESS_KEY, IINVISION_RESULT_KEY]);
+
+  const tab = await chrome.tabs.create({ url: IINVISION_ITEM_URL, active: true });
+  const now = Date.now();
+  await chrome.storage.local.set({
+    [PENDING_IINVISION_KEY]: {
+      projectId,
+      autoVerifyOneDrive: autoVerifyOneDrive !== false,
+      requestedAt: now,
+      iinvisionTabId: tab.id,
+      dashboardTabId: dashboardTabId != null ? dashboardTabId : null,
+      dashboardWindowId: dashboardWindowId != null ? dashboardWindowId : null,
+    },
+    [IINVISION_PROGRESS_KEY]: {
+      projectId,
+      phase: 'opening',
+      detail: `Abriendo iinvision para el proyecto ${projectId}…`,
+      pct: 12,
+      updatedAt: now,
+    },
+  });
+  return { ok: true, tabId: tab.id };
+}
+
+/**
+ * Verifica si la pestaña remitente es exactamente la pestaña temporal asignada a una extracción activa.
+ */
+async function consultarTrabajoIinvision(senderTabId) {
+  if (senderTabId == null) return { active: false };
+  const data = await chrome.storage.local.get([PENDING_IINVISION_KEY]);
+  const pending = data && data[PENDING_IINVISION_KEY];
+  if (!pending || pending.iinvisionTabId !== senderTabId) return { active: false };
+  if (Date.now() - (pending.requestedAt || 0) > IINVISION_JOB_TTL_MS) {
+    await chrome.storage.local.remove([PENDING_IINVISION_KEY, IINVISION_PROGRESS_KEY]);
+    return { active: false };
+  }
+  return {
+    active: true,
+    projectId: pending.projectId,
+    autoVerifyOneDrive: pending.autoVerifyOneDrive !== false,
+  };
+}
+
+/**
+ * Devuelve el foco al tablero de Aut Super y cierra la pestaña temporal de iinvision.
+ */
+async function finalizarExtraccionIinvision() {
+  const data = await chrome.storage.local.get([PENDING_IINVISION_KEY]);
+  const pending = data && data[PENDING_IINVISION_KEY];
+  const invTabId = pending && pending.iinvisionTabId;
+  const dashId = pending && pending.dashboardTabId;
+  const dashWinId = pending && pending.dashboardWindowId;
+
+  await chrome.storage.local.remove([PENDING_IINVISION_KEY, IINVISION_PROGRESS_KEY]);
+  if (dashId != null) {
+    await chrome.tabs.update(dashId, { active: true }).catch(() => {});
+  }
+  if (dashWinId != null) {
+    await chrome.windows.update(dashWinId, { focused: true }).catch(() => {});
+  }
+  if (invTabId != null) {
+    await chrome.tabs.remove(invTabId).catch(() => {});
+  }
+}
+
+async function enfocarPestanaIinvision() {
+  const data = await chrome.storage.local.get([PENDING_IINVISION_KEY]);
+  const invTabId = data && data[PENDING_IINVISION_KEY] && data[PENDING_IINVISION_KEY].iinvisionTabId;
+  if (invTabId != null) {
+    await chrome.tabs.update(invTabId, { active: true }).catch(() => {});
+    return { ok: true };
+  }
+  return { ok: false };
+}
+
 chrome.action.onClicked.addListener(() => {
   abrirTablero();
 });
 
-// Si la pestaña temporal se cierra manualmente antes de terminar, avisar al tablero para detener la animación
+// Si alguna pestaña temporal se cierra manualmente antes de terminar, avisar al tablero para detener la animación
 chrome.tabs.onRemoved.addListener(async (closedTabId) => {
-  const data = await chrome.storage.local.get([PENDING_KEY]);
-  const pending = data && data[PENDING_KEY];
-  if (pending && pending.backgroundTabId === closedTabId) {
+  const data = await chrome.storage.local.get([PENDING_KEY, PENDING_IINVISION_KEY]);
+
+  const pendingOd = data && data[PENDING_KEY];
+  if (pendingOd && pendingOd.backgroundTabId === closedTabId) {
     await chrome.storage.local.set({
       [PROGRESS_KEY]: {
-        projectId: pending.projectId || '',
+        projectId: pendingOd.projectId || '',
         phase: 'closed',
         count: 0,
         pct: 0,
@@ -146,6 +240,20 @@ chrome.tabs.onRemoved.addListener(async (closedTabId) => {
       },
     });
     await chrome.storage.local.remove(PENDING_KEY);
+  }
+
+  const pendingInv = data && data[PENDING_IINVISION_KEY];
+  if (pendingInv && pendingInv.iinvisionTabId === closedTabId) {
+    await chrome.storage.local.set({
+      [IINVISION_PROGRESS_KEY]: {
+        projectId: pendingInv.projectId || '',
+        phase: 'closed',
+        detail: 'Se cerró la pestaña de iinvision antes de terminar.',
+        pct: 0,
+        updatedAt: Date.now(),
+      },
+    });
+    await chrome.storage.local.remove(PENDING_IINVISION_KEY);
   }
 });
 
@@ -157,6 +265,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  // --- Mensajes OneDrive ---
   if (msg.type === 'START_ONEDRIVE_SCAN' && msg.url) {
     const dashboardTabId = sender && sender.tab ? sender.tab.id : null;
     const dashboardWindowId = sender && sender.tab ? sender.tab.windowId : null;
@@ -171,18 +280,41 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
-  if (msg.type === 'SCAN_COMPLETE') {
-    finalizarEscaneoSilencioso().then(() => sendResponse({ ok: true }));
-    return true;
-  }
-
-  if (msg.type === 'CANCEL_ONEDRIVE_SCAN') {
+  if (msg.type === 'SCAN_COMPLETE' || msg.type === 'CANCEL_ONEDRIVE_SCAN') {
     finalizarEscaneoSilencioso().then(() => sendResponse({ ok: true }));
     return true;
   }
 
   if (msg.type === 'FOCUS_SCAN_TAB') {
     enfocarPestanaEscaneo().then((res) => sendResponse(res));
+    return true;
+  }
+
+  // --- Mensajes iinvision ---
+  if (msg.type === 'START_IINVISION_REVIEW' && msg.projectId) {
+    const dashboardTabId = sender && sender.tab ? sender.tab.id : null;
+    const dashboardWindowId = sender && sender.tab ? sender.tab.windowId : null;
+    iniciarExtraccionIinvision(msg.projectId, msg.autoVerifyOneDrive, dashboardTabId, dashboardWindowId)
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err && err.message ? err.message : String(err) }));
+    return true;
+  }
+
+  if (msg.type === 'CHECK_IINVISION_JOB') {
+    const tabId = sender && sender.tab ? sender.tab.id : null;
+    consultarTrabajoIinvision(tabId)
+      .then((res) => sendResponse(res))
+      .catch(() => sendResponse({ active: false }));
+    return true;
+  }
+
+  if (msg.type === 'IINVISION_EXPORT_COMPLETE' || msg.type === 'CANCEL_IINVISION_REVIEW') {
+    finalizarExtraccionIinvision().then(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  if (msg.type === 'FOCUS_IINVISION_TAB') {
+    enfocarPestanaIinvision().then((res) => sendResponse(res));
     return true;
   }
 

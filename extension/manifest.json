@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Aut Super — Verificador de Cierre",
-  "version": "0.6.3",
-  "description": "Importa el Excel de iinvision, genera la tabla dinámica para correo y verifica evidencias Grado C/D y responsables en OneDrive. Todo 100% local.",
+  "version": "0.7.0",
+  "description": "Extrae el proyecto directo desde iinvision o importa el Excel, genera la tabla dinámica para correo y verifica evidencias Grado C/D y responsables en OneDrive. Todo 100% local.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -43,6 +43,17 @@
         "https://iinvision.epcglobalsolutions.com/*"
       ],
       "js": [
+        "iinvision-export-bridge.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://iinvision.epcglobalsolutions.com/*"
+      ],
+      "js": [
+        "lib/iinvision-dom.js",
         "iinvision-content.js"
       ],
       "css": [

@@ -1,18 +1,22 @@
-// Controlador del tablero Aut Super (dashboard.html) v0.5.0.
-// Interfaz clara, sobria y descansada con combo boxes ordenados, botones con íconos descriptivos,
-// tabla dinámica nativa en Excel (TAB 1 + TAB2) y verificación en OneDrive en segundo plano.
+// Controlador del tablero Aut Super (dashboard.html) v0.7.0.
+// Interfaz clara, sobria y descansada con revisión automática en 1 clic desde iinvision,
+// tabla dinámica nativa en Excel (TAB 1 + TAB2), verificación en OneDrive y avisos en Teams.
 (() => {
   'use strict';
 
   const Xlsx = window.AutSuperXlsx;
   const XlsxWriter = window.AutSuperXlsxWriter;
   const Core = window.AutSuperCore;
+  const IinvisionDom = window.AutSuperIinvisionDom;
 
   const STORAGE_BASE_URL = 'autSuperBaseUrl';
   const STORAGE_TEAMS_DIR = 'autSuperTeamsDirectory';
   const PROGRESS_KEY = 'autSuperScanProgress';
   const SCANS_KEY = 'autSuperScans';
   const LAST_SCAN_KEY = 'autSuperLastScan';
+  const PENDING_IINVISION_KEY = 'autSuperPendingIinvision';
+  const IINVISION_PROGRESS_KEY = 'autSuperIinvisionProgress';
+  const IINVISION_RESULT_KEY = 'autSuperIinvisionResult';
 
   const state = {
     baseUrl: Core.DEFAULT_ONEDRIVE_BASE_URL,
@@ -24,6 +28,8 @@
     dataset: null,
     selectedProductTypes: null, // null = equipos válidos (sin BOS ni accesorios)
     showAuditorsInPivot: false,
+    extractingIinvision: false,
+    extractingProjectId: '',
     scanning: false,
     scan: null,
     reconciliation: null,
@@ -34,12 +40,17 @@
 
   let toastTimer = null;
   let slowScanTimer = null;
+  let slowIinvisionTimer = null;
+  let lastProcessedIinvisionTs = 0;
 
   const $ = (id) => document.getElementById(id);
 
   const el = {
     projectBadge: $('projectBadge'),
     heroSubtitle: $('heroSubtitle'),
+    quickReviewForm: $('quickReviewForm'),
+    inputProjectTop: $('inputProjectTop'),
+    btnAutoReviewTop: $('btnAutoReviewTop'),
     btnPickExcelTop: $('btnPickExcelTop'),
     btnClearData: $('btnClearData'),
     btnToggleConfig: $('btnToggleConfig'),
@@ -56,7 +67,18 @@
 
     fileExcel: $('fileExcel'),
     fileLocalFolder: $('fileLocalFolder'),
+    autoReviewBox: $('autoReviewBox'),
+    autoReviewTitle: $('autoReviewTitle'),
+    autoReviewSub: $('autoReviewSub'),
+    autoReviewBar: $('autoReviewBar'),
+    btnFocusIinvisionTab: $('btnFocusIinvisionTab'),
+    btnCancelAutoReview: $('btnCancelAutoReview'),
+    autoReviewError: $('autoReviewError'),
     emptyState: $('emptyState'),
+    autoReviewForm: $('autoReviewForm'),
+    inputProjectNumber: $('inputProjectNumber'),
+    btnAutoReview: $('btnAutoReview'),
+    labelAutoReview: $('labelAutoReview'),
     dropZone: $('dropZone'),
     btnPickExcel: $('btnPickExcel'),
     importError: $('importError'),
@@ -155,6 +177,12 @@
     }
   }
 
+  async function storageRemove(keys) {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      return chrome.storage.local.remove(keys);
+    }
+  }
+
   function sendBg(msg) {
     return new Promise((resolve) => {
       if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
@@ -170,10 +198,77 @@
     el.btnTypeCombo.setAttribute('aria-expanded', 'false');
   }
 
-  // ---------- Importación de Excel (.xlsx / .csv) ----------
+  async function triggerOneDriveScan(proj) {
+    if (!state.dataset || state.scanning) return false;
+    const projectId = proj || state.dataset.primaryProject;
+    const url = Core.buildProjectFolderUrl(state.baseUrl, projectId);
+    startScanAnimation(projectId);
+    const res = await sendBg({ type: 'START_ONEDRIVE_SCAN', projectId, url });
+    if (!res || !res.ok) {
+      stopScanAnimation();
+      showToast('No se pudo iniciar la comprobación en OneDrive.');
+      return false;
+    }
+    return true;
+  }
+
+  // ---------- Carga compartida de filas iinvision (manual o extracción automática) ----------
+  async function loadParsedRows({ rows, fileName, sheetName, autoVerifyOneDrive = false }) {
+    const dataset = Core.normalizeIinvisionRows(rows);
+    if (!dataset.items.length) {
+      throw new Error('No se encontraron equipos con código Unique válido en el archivo.');
+    }
+
+    if (state.scanning) {
+      await sendBg({ type: 'CANCEL_ONEDRIVE_SCAN' });
+    }
+    stopScanAnimation();
+    closeTypeCombo();
+    el.autoReviewError.hidden = true;
+    el.importError.hidden = true;
+    state.fileName = fileName || 'Items.xlsx';
+    state.sheetName = sheetName || 'Hoja1';
+    state.rawRows = rows;
+    state.dataset = dataset;
+    state.selectedProductTypes = null;
+    state.statusFilter = 'all';
+    state.auditorFilter = '';
+    state.searchText = '';
+    state.scan = null;
+    state.reconciliation = null;
+    el.inputSearch.value = '';
+    el.pivotCopyFeedback.hidden = true;
+
+    if (!autoVerifyOneDrive) {
+      // En carga manual, reutilizar un escaneo guardado reciente (< 2 horas) si existe
+      const saved = await storageGet([SCANS_KEY]);
+      const scans = (saved && saved[SCANS_KEY]) || {};
+      const cached = dataset.primaryProject ? scans[dataset.primaryProject] : null;
+      if (cached && cached.scannedAt && Date.now() - cached.scannedAt < 2 * 60 * 60 * 1000) {
+        state.scan = { ...cached, source: 'onedrive' };
+      }
+    }
+
+    renderAll();
+
+    const hasEvidenceTargets = dataset.items.some((i) => i.requiresEvidence);
+    if (autoVerifyOneDrive) {
+      if (hasEvidenceTargets) {
+        showToast(`Proyecto ${dataset.primaryProject || '—'} extraído — comprobando OneDrive…`);
+        await triggerOneDriveScan(dataset.primaryProject);
+      } else {
+        showToast(`Proyecto ${dataset.primaryProject || '—'} listo — sin equipos Grado C ni D`);
+      }
+    } else {
+      showToast(`Proyecto ${dataset.primaryProject || '—'} cargado`);
+    }
+  }
+
+  // ---------- Importación manual de Excel (.xlsx / .csv) ----------
   async function handleExcelFile(file) {
     if (!file) return;
     el.importError.hidden = true;
+    el.autoReviewError.hidden = true;
     try {
       const lower = (file.name || '').toLowerCase();
       let rows;
@@ -188,39 +283,7 @@
         rows = Xlsx.parseDelimitedText(text);
       }
 
-      const dataset = Core.normalizeIinvisionRows(rows);
-      if (!dataset.items.length) {
-        throw new Error('No se encontraron equipos con código Unique válido en el archivo.');
-      }
-
-      if (state.scanning) {
-        await sendBg({ type: 'CANCEL_ONEDRIVE_SCAN' });
-      }
-      stopScanAnimation();
-      closeTypeCombo();
-      state.fileName = file.name;
-      state.sheetName = sheetName;
-      state.rawRows = rows;
-      state.dataset = dataset;
-      state.selectedProductTypes = null;
-      state.statusFilter = 'all';
-      state.auditorFilter = '';
-      state.searchText = '';
-      state.scan = null;
-      state.reconciliation = null;
-      el.inputSearch.value = '';
-      el.pivotCopyFeedback.hidden = true;
-
-      // Solo reutilizar un escaneo guardado si es reciente (< 2 horas) para evitar mostrar resultados viejos
-      const saved = await storageGet([SCANS_KEY]);
-      const scans = (saved && saved[SCANS_KEY]) || {};
-      const cached = dataset.primaryProject ? scans[dataset.primaryProject] : null;
-      if (cached && cached.scannedAt && Date.now() - cached.scannedAt < 2 * 60 * 60 * 1000) {
-        state.scan = { ...cached, source: 'onedrive' };
-      }
-
-      renderAll();
-      showToast(`Proyecto ${dataset.primaryProject || '—'} cargado`);
+      await loadParsedRows({ rows, fileName: file.name, sheetName, autoVerifyOneDrive: false });
     } catch (err) {
       const msg = `No se pudo leer el archivo: ${err && err.message ? err.message : err}`;
       el.importError.textContent = msg;
@@ -229,10 +292,138 @@
     }
   }
 
+  // ---------- Revisión automática en 1 clic desde iinvision ----------
+  function resetSlowIinvisionTimer(timeoutMs = 20000) {
+    clearTimeout(slowIinvisionTimer);
+    slowIinvisionTimer = setTimeout(() => {
+      if (!state.extractingIinvision) return;
+      el.autoReviewSub.textContent = 'Si iinvision pidió iniciar sesión, ábrelo aquí:';
+      el.btnFocusIinvisionTab.hidden = false;
+    }, timeoutMs);
+  }
+
+  function startIinvisionAnimation(projectId) {
+    state.extractingIinvision = true;
+    state.extractingProjectId = projectId;
+    el.btnAutoReview.disabled = true;
+    el.btnAutoReviewTop.disabled = true;
+    el.labelAutoReview.textContent = 'Extrayendo…';
+    el.autoReviewError.hidden = true;
+    el.importError.hidden = true;
+    el.autoReviewBox.hidden = false;
+    el.btnFocusIinvisionTab.hidden = true;
+    el.autoReviewTitle.textContent = `Extrayendo proyecto ${projectId} desde iinvision…`;
+    el.autoReviewSub.textContent = 'Abriendo iinvision, buscando equipos y capturando el Excel automáticamente…';
+    el.autoReviewBar.style.width = '14%';
+    resetSlowIinvisionTimer(20000);
+  }
+
+  function updateIinvisionAnimation(prog) {
+    if (!state.extractingIinvision || !prog) return;
+    if (prog.phase === 'closed') {
+      stopIinvisionAnimation();
+      showToast('Se cerró la pestaña de iinvision antes de terminar.');
+      return;
+    }
+    const pct = Math.max(12, Math.min(96, prog.pct || 20));
+    el.autoReviewBar.style.width = `${pct}%`;
+    if (prog.detail) {
+      el.autoReviewSub.textContent = prog.detail;
+    }
+    if (prog.phase === 'login_required') {
+      el.btnFocusIinvisionTab.hidden = false;
+      clearTimeout(slowIinvisionTimer);
+    } else {
+      el.btnFocusIinvisionTab.hidden = true;
+      resetSlowIinvisionTimer(26000);
+    }
+  }
+
+  function stopIinvisionAnimation() {
+    state.extractingIinvision = false;
+    state.extractingProjectId = '';
+    clearTimeout(slowIinvisionTimer);
+    el.btnAutoReview.disabled = false;
+    el.btnAutoReviewTop.disabled = false;
+    el.labelAutoReview.textContent = 'Revisar proyecto';
+    el.autoReviewBox.hidden = true;
+    el.btnFocusIinvisionTab.hidden = true;
+  }
+
+  async function startAutoProjectReview(rawInput, sourceInputEl) {
+    if (state.extractingIinvision) return;
+    const projectId = IinvisionDom ? IinvisionDom.normalizeProjectInput(rawInput) : String(rawInput || '').trim();
+    if (!projectId) {
+      showToast('Ingresa un número de proyecto válido (ej. 1195581)');
+      if (sourceInputEl) sourceInputEl.focus();
+      return;
+    }
+
+    if (state.scanning) {
+      await sendBg({ type: 'CANCEL_ONEDRIVE_SCAN' });
+      stopScanAnimation();
+    }
+
+    el.inputProjectNumber.value = projectId;
+    el.inputProjectTop.value = '';
+    startIinvisionAnimation(projectId);
+
+    const res = await sendBg({
+      type: 'START_IINVISION_REVIEW',
+      projectId,
+      autoVerifyOneDrive: true,
+    });
+    if (!res || !res.ok) {
+      stopIinvisionAnimation();
+      const errMsg = 'No se pudo abrir iinvision para revisar el proyecto.';
+      el.autoReviewError.textContent = errMsg;
+      el.autoReviewError.hidden = false;
+      showToast(errMsg);
+    }
+  }
+
+  async function applyIncomingIinvisionResult(result) {
+    if (!result) return false;
+    const ts = result.completedAt || 0;
+    if (ts && ts === lastProcessedIinvisionTs) return false;
+    lastProcessedIinvisionTs = ts || Date.now();
+
+    // Limpiar inmediatamente del storage local para no acumular bytes innecesarios
+    await storageRemove([IINVISION_RESULT_KEY]);
+    stopIinvisionAnimation();
+
+    if (!result.ok) {
+      const msg = result.error || 'No se pudo extraer el Excel desde iinvision.';
+      el.autoReviewError.textContent = msg;
+      el.autoReviewError.hidden = false;
+      showToast(msg);
+      return true;
+    }
+
+    try {
+      const bytes = IinvisionDom.dataUrlToUint8Array(result.dataUrl);
+      const parsed = await Xlsx.parseXlsx(bytes.buffer);
+      await loadParsedRows({
+        rows: parsed.rows,
+        fileName: result.fileName || `Items_${result.projectId || 'proyecto'}.xlsx`,
+        sheetName: parsed.sheetName,
+        autoVerifyOneDrive: true,
+      });
+      return true;
+    } catch (err) {
+      const msg = `No se pudo leer el Excel capturado de iinvision: ${err && err.message ? err.message : err}`;
+      el.autoReviewError.textContent = msg;
+      el.autoReviewError.hidden = false;
+      showToast(msg);
+      return true;
+    }
+  }
+
   // ---------- Render: Header limpio ----------
   function renderHeader() {
     if (!state.dataset) {
       el.projectBadge.hidden = true;
+      el.quickReviewForm.hidden = true;
       el.btnPickExcelTop.hidden = true;
       el.btnClearData.hidden = true;
       el.heroSubtitle.textContent = 'Cierre de proyectos · Tabla dinámica y comprobación de fotos en OneDrive';
@@ -244,6 +435,7 @@
     const ds = state.dataset;
     el.projectBadge.textContent = `Proyecto ${ds.primaryProject || '—'}`;
     el.projectBadge.hidden = false;
+    el.quickReviewForm.hidden = false;
     el.btnPickExcelTop.hidden = false;
     el.btnClearData.hidden = false;
     const subParts = [ds.client, ds.locationName].filter(Boolean);
@@ -484,9 +676,13 @@
    * Limpia por completo los datos mostrados en pantalla y cancela cualquier comprobación en curso.
    */
   async function clearAllData() {
+    if (state.extractingIinvision) {
+      await sendBg({ type: 'CANCEL_IINVISION_REVIEW' });
+    }
     if (state.scanning) {
       await sendBg({ type: 'CANCEL_ONEDRIVE_SCAN' });
     }
+    stopIinvisionAnimation();
     stopScanAnimation();
     closeTypeCombo();
     state.fileName = '';
@@ -503,7 +699,9 @@
     el.fileExcel.value = '';
     el.fileLocalFolder.value = '';
     el.inputSearch.value = '';
+    el.inputProjectTop.value = '';
     el.importError.hidden = true;
+    el.autoReviewError.hidden = true;
     el.pivotCopyFeedback.hidden = true;
     renderAll();
     showToast('Pantalla limpiada');
@@ -1022,16 +1220,28 @@
   el.btnDownloadExcel.addEventListener('click', downloadProjectExcel);
   el.btnCopyPivotHtml.addEventListener('click', copyPivotHtmlForEmail);
 
-  el.btnVerifyOneDrive.addEventListener('click', async () => {
-    if (!state.dataset || state.scanning) return;
-    const proj = state.dataset.primaryProject;
-    const url = Core.buildProjectFolderUrl(state.baseUrl, proj);
-    startScanAnimation(proj);
-    const res = await sendBg({ type: 'START_ONEDRIVE_SCAN', projectId: proj, url });
-    if (!res || !res.ok) {
-      stopScanAnimation();
-      showToast('No se pudo iniciar la comprobación en OneDrive.');
-    }
+  el.autoReviewForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    startAutoProjectReview(el.inputProjectNumber.value, el.inputProjectNumber);
+  });
+
+  el.quickReviewForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    startAutoProjectReview(el.inputProjectTop.value, el.inputProjectTop);
+  });
+
+  el.btnFocusIinvisionTab.addEventListener('click', () => {
+    sendBg({ type: 'FOCUS_IINVISION_TAB' });
+  });
+
+  el.btnCancelAutoReview.addEventListener('click', async () => {
+    await sendBg({ type: 'CANCEL_IINVISION_REVIEW' });
+    stopIinvisionAnimation();
+    showToast('Extracción cancelada');
+  });
+
+  el.btnVerifyOneDrive.addEventListener('click', () => {
+    triggerOneDriveScan();
   });
 
   el.btnFocusScanTab.addEventListener('click', () => {
@@ -1288,10 +1498,18 @@
     return false;
   }
 
-  // ---------- Escucha en vivo de progreso y resultado desde OneDrive ----------
+  // ---------- Escucha en vivo de progreso y resultado desde iinvision y OneDrive ----------
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
+
+      if (changes[IINVISION_PROGRESS_KEY] && changes[IINVISION_PROGRESS_KEY].newValue) {
+        updateIinvisionAnimation(changes[IINVISION_PROGRESS_KEY].newValue);
+      }
+
+      if (changes[IINVISION_RESULT_KEY] && changes[IINVISION_RESULT_KEY].newValue) {
+        applyIncomingIinvisionResult(changes[IINVISION_RESULT_KEY].newValue);
+      }
 
       if (changes[PROGRESS_KEY] && changes[PROGRESS_KEY].newValue) {
         updateScanAnimation(changes[PROGRESS_KEY].newValue);
@@ -1305,20 +1523,36 @@
 
   // Respaldo al recuperar el foco del tablero: sincronizar si el resultado ya se guardó en storage
   document.addEventListener('visibilitychange', async () => {
-    if (document.hidden || !state.scanning || !state.dataset) return;
-    const data = await storageGet([LAST_SCAN_KEY, 'autSuperPendingScan']);
-    const incoming = data && data[LAST_SCAN_KEY];
-    const pending = data && data.autSuperPendingScan;
-    if (incoming && incoming.scannedAt && Date.now() - incoming.scannedAt < 2 * 60 * 1000) {
-      if (!pending) {
-        applyIncomingScan(incoming);
+    if (document.hidden) return;
+
+    if (state.extractingIinvision) {
+      const data = await storageGet([IINVISION_RESULT_KEY, PENDING_IINVISION_KEY]);
+      const invRes = data && data[IINVISION_RESULT_KEY];
+      const invPending = data && data[PENDING_IINVISION_KEY];
+      if (invRes && invRes.completedAt && Date.now() - invRes.completedAt < 2 * 60 * 1000) {
+        await applyIncomingIinvisionResult(invRes);
+        return;
+      }
+      if (!invPending) {
+        stopIinvisionAnimation();
+      }
+    }
+
+    if (state.scanning && state.dataset) {
+      const data = await storageGet([LAST_SCAN_KEY, 'autSuperPendingScan']);
+      const incoming = data && data[LAST_SCAN_KEY];
+      const pending = data && data.autSuperPendingScan;
+      if (incoming && incoming.scannedAt && Date.now() - incoming.scannedAt < 2 * 60 * 1000) {
+        if (!pending) {
+          applyIncomingScan(incoming);
+        }
       }
     }
   });
 
   // ---------- Inicialización ----------
   (async function init() {
-    const saved = await storageGet([STORAGE_BASE_URL, STORAGE_TEAMS_DIR]);
+    const saved = await storageGet([STORAGE_BASE_URL, STORAGE_TEAMS_DIR, IINVISION_RESULT_KEY]);
     if (saved && saved[STORAGE_BASE_URL]) {
       state.baseUrl = saved[STORAGE_BASE_URL];
     }
@@ -1326,7 +1560,29 @@
       state.teamsDirectory = { ...Core.DEFAULT_TEAMS_DIRECTORY, ...saved[STORAGE_TEAMS_DIR] };
     }
     el.inputBaseUrl.value = state.baseUrl;
+
+    // Si se abrió con #proyecto=1195581 (ej. desde la píldora en OneDrive), prellenar la caja
+    try {
+      const m = /proyecto=([^&]+)/i.exec(location.hash || '');
+      if (m && m[1]) {
+        const cleanProj = IinvisionDom
+          ? IinvisionDom.normalizeProjectInput(decodeURIComponent(m[1]))
+          : decodeURIComponent(m[1]);
+        if (cleanProj) el.inputProjectNumber.value = cleanProj;
+      }
+    } catch (_) {
+      // ignore
+    }
+
     renderTeamsDirectory();
     renderAll();
+
+    // Si quedó un resultado reciente recién capturado, aplicarlo; si no, enfocar la caja de proyecto
+    const pendingRes = saved && saved[IINVISION_RESULT_KEY];
+    if (pendingRes && pendingRes.completedAt && Date.now() - pendingRes.completedAt < 2 * 60 * 1000) {
+      await applyIncomingIinvisionResult(pendingRes);
+    } else if (!state.dataset) {
+      el.inputProjectNumber.focus();
+    }
   })();
 })();

@@ -38,6 +38,16 @@
         </div>
 
         <div class="hero-actions">
+          <form id="quickReviewForm" class="hero-quick-review" hidden>
+            <input id="inputProjectTop" type="text" inputmode="numeric" class="hero-proj-input" placeholder="Otro proyecto…" autocomplete="off" aria-label="Número de proyecto">
+            <button id="btnAutoReviewTop" type="submit" class="btn-ghost btn-ghost-accent" title="Extraer proyecto directo desde iinvision y verificar OneDrive">
+              <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <span>Revisar</span>
+            </button>
+          </form>
           <button id="btnPickExcelTop" type="button" class="btn-ghost" hidden>
             <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -95,9 +105,56 @@
       <input id="fileExcel" type="file" accept=".xlsx,.csv,.tsv" hidden>
       <input id="fileLocalFolder" type="file" webkitdirectory multiple hidden>
 
-      <!-- Estado inicial: limpio y directo -->
+      <!-- Progreso en vivo al extraer proyecto automáticamente desde iinvision -->
+      <div id="autoReviewBox" class="scan-anim auto-review-banner" hidden>
+        <div class="scan-radar" aria-hidden="true">
+          <span class="radar-ring"></span>
+          <span class="radar-ring radar-ring-2"></span>
+          <span class="radar-dot"></span>
+        </div>
+        <div class="scan-anim-info">
+          <strong id="autoReviewTitle">Extrayendo proyecto desde iinvision…</strong>
+          <span id="autoReviewSub">Buscando equipos y capturando Excel automáticamente…</span>
+          <div class="scan-bar"><i id="autoReviewBar"></i></div>
+        </div>
+        <div class="scan-anim-actions">
+          <button id="btnFocusIinvisionTab" type="button" class="btn btn-sm" hidden>Abrir iinvision</button>
+          <button id="btnCancelAutoReview" type="button" class="btn btn-sm">Cancelar</button>
+        </div>
+      </div>
+      <div id="autoReviewError" class="banner banner-err auto-review-banner" hidden></div>
+
+      <!-- Estado inicial: revisión en 1 clic desde iinvision o carga manual de Excel -->
       <section id="emptyState" class="empty-card">
-        <div id="dropZone" class="dropzone" tabindex="0" role="button" aria-label="Suelta aquí el Excel descargado de iinvision">
+        <div class="auto-review-card">
+          <div class="auto-review-head">
+            <div class="auto-review-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                <path d="M11 8v6M8 11h6"/>
+              </svg>
+            </div>
+            <div>
+              <h2>Revisar proyecto automáticamente</h2>
+              <p class="muted">Pega el número de proyecto y Aut Super abre iinvision, extrae el Excel, arma la tabla dinámica y comprueba las fotos Grado C y D en OneDrive.</p>
+            </div>
+          </div>
+          <form id="autoReviewForm" class="auto-review-form">
+            <input id="inputProjectNumber" type="text" inputmode="numeric" class="project-input-lg" placeholder="Ej. 1195581" autocomplete="off" aria-label="Número de proyecto">
+            <button id="btnAutoReview" type="submit" class="btn btn-primary btn-lg">
+              <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <span id="labelAutoReview">Revisar proyecto</span>
+            </button>
+          </form>
+        </div>
+
+        <div class="empty-divider"><span>o importa un Excel que ya descargaste</span></div>
+
+        <div id="dropZone" class="dropzone dropzone-compact" tabindex="0" role="button" aria-label="Suelta aquí el Excel descargado de iinvision">
           <div class="dropzone-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none">
               <rect x="3" y="2" width="18" height="20" rx="3" fill="#1D6F42"/>
@@ -105,8 +162,8 @@
             </svg>
           </div>
           <div class="dropzone-copy">
-            <h2>Suelta aquí el Excel descargado de iinvision</h2>
-            <p class="muted">Genera automáticamente la tabla dinámica (sin BOS ni accesorios) y verifica las fotos Grado C y D en OneDrive.</p>
+            <h3>Suelta aquí el Excel de iinvision</h3>
+            <p class="muted">Compatible con archivos .xlsx y .csv en español o inglés.</p>
           </div>
           <button id="btnPickExcel" type="button" class="btn btn-excel">
             <svg class="ic" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -336,6 +393,7 @@
   <script src="lib/xlsx-reader.js"></script>
   <script src="lib/xlsx-writer.js"></script>
   <script src="lib/core.js"></script>
+  <script src="lib/iinvision-dom.js"></script>
   <script src="dashboard.js"></script>
 </body>
 </html>

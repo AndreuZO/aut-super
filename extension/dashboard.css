@@ -1375,3 +1375,158 @@ body {
   font-weight: 600;
   box-shadow: 0 8px 24px rgba(7, 27, 73, .28);
 }
+
+/* ---- Revisión automática desde iinvision (v0.7.0) ---- */
+.hero-quick-review {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.hero-proj-input {
+  width: 146px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, .28);
+  background: rgba(255, 255, 255, .11);
+  color: #fff;
+  font: 600 12.5px "AS Sora", "Segoe UI", system-ui, sans-serif;
+  outline: none;
+  transition: border-color .15s, background .15s;
+}
+
+.hero-proj-input::placeholder {
+  color: rgba(215, 232, 255, .72);
+  font-weight: 500;
+}
+
+.hero-proj-input:focus {
+  border-color: var(--cyan-bright);
+  background: rgba(255, 255, 255, .17);
+}
+
+.btn-ghost-accent {
+  border-color: rgba(0, 229, 255, .55);
+  background: rgba(0, 203, 165, .2);
+  color: #E8FFFA;
+}
+
+.btn-ghost-accent:hover:not(:disabled) {
+  background: rgba(0, 203, 165, .34);
+  border-color: var(--cyan-bright);
+}
+
+.auto-review-banner {
+  margin-bottom: 14px;
+}
+
+.auto-review-card {
+  padding: 20px 22px;
+  border-radius: 14px;
+  border: 1.5px solid #B6D7F2;
+  background: linear-gradient(180deg, #F6FBFF 0%, #FFFFFF 100%);
+}
+
+.auto-review-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.auto-review-icon {
+  width: 46px;
+  height: 46px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--navy);
+  color: var(--cyan-bright);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 12px rgba(7, 27, 73, .16);
+}
+
+.auto-review-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.auto-review-head h2 {
+  margin: 0;
+  font-size: 16.5px;
+  color: var(--navy);
+}
+
+.auto-review-form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 15px;
+  flex-wrap: wrap;
+}
+
+.project-input-lg {
+  flex: 1 1 260px;
+  height: 44px;
+  padding: 0 15px;
+  border-radius: 11px;
+  border: 1.5px solid var(--border-strong);
+  background: #fff;
+  color: var(--navy);
+  font: 700 16px "AS Sora", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: .02em;
+  outline: none;
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.project-input-lg::placeholder {
+  color: #8CA0BC;
+  font-weight: 500;
+}
+
+.project-input-lg:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(8, 123, 193, .16);
+}
+
+.btn-lg {
+  height: 44px;
+  padding: 0 20px;
+  font-size: 14px;
+}
+
+.empty-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.empty-divider::before,
+.empty-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.dropzone-compact {
+  padding: 16px 18px;
+}
+
+.dropzone-compact .dropzone-icon,
+.dropzone-compact .dropzone-icon svg {
+  width: 38px;
+  height: 38px;
+}
+
+.dropzone-compact h3 {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--text);
+}
+
