@@ -452,11 +452,17 @@
     const auditorCol = findHeaderIndex(headers, HEADER_ALIASES.auditor);
 
     // Campos que van en los ejes del PivotTable (requieren <sharedItems count="N"> y referencias <x v="..."/>)
+    // Incluimos siempre Auditor como 3er nivel de fila para que en Excel aparezca el botón [+] / [-]
+    // en cada grado y se puedan desplegar los auditores sin tocar nada.
     const rowFieldCols = [];
     if (projectCol >= 0) rowFieldCols.push(projectCol);
     if (conditionCol >= 0 && !rowFieldCols.includes(conditionCol)) rowFieldCols.push(conditionCol);
-    if (showAuditors && auditorCol >= 0 && !rowFieldCols.includes(auditorCol)) rowFieldCols.push(auditorCol);
+    const hasAuditorRowField = auditorCol >= 0 && !rowFieldCols.includes(auditorCol);
+    if (hasAuditorRowField) rowFieldCols.push(auditorCol);
     if (!rowFieldCols.length) rowFieldCols.push(uniqueCol);
+
+    const collapseAuditors = hasAuditorRowField && !showAuditors;
+    const maxVisibleDepth = collapseAuditors ? rowFieldCols.length - 2 : rowFieldCols.length - 1;
 
     const hasPageField = productTypeCol >= 0 && !rowFieldCols.includes(productTypeCol);
     const axisColSet = new Set(rowFieldCols);
@@ -671,7 +677,7 @@
         const cellB = `<c r="B${rowNum}" s="3"><v>${node.count}</v></c>`;
         tab1DataRows.push(`<row r="${rowNum}">${cellA}${cellB}</row>`);
 
-        if (node.children.length) flattenTree(node.children);
+        if (node.depth < maxVisibleDepth && node.children.length) flattenTree(node.children);
       }
     }
 
@@ -702,7 +708,8 @@
         );
       } else if (rowFieldCols.includes(c)) {
         const list = sharedByCol.get(c).list;
-        const itemsXml = list.map((_, idx) => `<item x="${idx}"/>`).join('');
+        const sdAttr = collapseAuditors && c === conditionCol ? ' sd="0"' : '';
+        const itemsXml = list.map((_, idx) => `<item${sdAttr} x="${idx}"/>`).join('');
         const extraData = c === uniqueCol ? ' dataField="1"' : '';
         pivotFieldsXml.push(
           `<pivotField axis="axisRow"${extraData} showAll="0"><items count="${list.length + 1}">${itemsXml}<item t="default"/></items></pivotField>`
@@ -764,7 +771,7 @@
     );
 
     const activeRow = Math.min(totalRow, startHeaderRow + 1);
-    const colAWidth = showAuditors ? 34 : 20;
+    const colAWidth = hasAuditorRowField ? 34 : 20;
     const tab1Xml =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +

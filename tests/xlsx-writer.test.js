@@ -78,3 +78,34 @@ test('createProjectWorkbook soporta modo expandido con 3 niveles (Proyecto -> Co
   assert.deepEqual(tab1[5], ['Dario Gonzales', '1']);
   assert.deepEqual(tab1[6], ['Total general', '2']);
 });
+
+test('createProjectWorkbook incluye siempre Auditor en rowFields con sd="0" colapsado [+] por defecto', async () => {
+  const zlib = require('node:zlib');
+  const rawRows = [
+    ['Único', 'Proyecto', 'Tipo de producto', 'Condición', 'Auditor'],
+    ['11948270001', '1194827', 'PC - Notebook', 'Grade C', 'Dario Gonzales'],
+    ['11948270002', '1194827', 'PC - Notebook', 'Grade C', 'Andreu Zapata Oscco'],
+  ];
+
+  const bytes = await XlsxWriter.createProjectWorkbook({
+    rawRows,
+    allowedProductTypes: ['PC - Notebook'],
+    showAuditors: false,
+  });
+
+  // Extraer pivotTable1.xml del ZIP generado y verificar 3 rowFields + sd="0" en Condición
+  const buf = Buffer.from(bytes);
+  const nameMarker = Buffer.from('xl/pivotTables/pivotTable1.xml');
+  const lfhNamePos = buf.indexOf(nameMarker);
+  assert.ok(lfhNamePos > 30);
+  const lfhStart = lfhNamePos - 30;
+  const method = buf.readUInt16LE(lfhStart + 8);
+  const compSize = buf.readUInt32LE(lfhStart + 18);
+  const extraLen = buf.readUInt16LE(lfhStart + 28);
+  const dataStart = lfhNamePos + nameMarker.length + extraLen;
+  const rawSlice = buf.subarray(dataStart, dataStart + compSize);
+  const xml = (method === 8 ? zlib.inflateRawSync(rawSlice) : rawSlice).toString('utf8');
+
+  assert.ok(xml.includes('<rowFields count="3"><field x="1"/><field x="3"/><field x="4"/></rowFields>'));
+  assert.ok(xml.includes('<item sd="0" x="0"/>'));
+});
