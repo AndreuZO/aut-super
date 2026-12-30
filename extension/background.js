@@ -33,23 +33,23 @@ async function abrirTablero(projectId) {
 }
 
 /**
- * Inicia un escaneo silencioso de OneDrive en una pestaña en segundo plano (active: false),
- * de modo que el usuario permanece siempre en el tablero viendo la animación de comprobación.
- * Si la carpeta supera 30 elementos (paginación de SharePoint), la pestaña puede despertarse
- * brevemente vía WAKE_SCAN_TAB y al finalizar devuelve el foco automáticamente al tablero.
+ * Inicia un escaneo automático abriendo la carpeta de OneDrive en una pestaña activa temporal
+ * para que SharePoint cargue todos los lotes (30, 60, 90, 168+) a máxima velocidad sin bloqueos de Chrome.
+ * Al terminar, devuelve automáticamente el foco al tablero y cierra la pestaña temporal.
  * @param {string} projectId
  * @param {string} url
  * @param {number|null} [dashboardTabId]
+ * @param {number|null} [dashboardWindowId]
  */
-async function iniciarEscaneoSilencioso(projectId, url, dashboardTabId) {
+async function iniciarEscaneoSilencioso(projectId, url, dashboardTabId, dashboardWindowId) {
   const prev = await chrome.storage.local.get([PENDING_KEY]);
   const prevTabId = prev && prev[PENDING_KEY] && prev[PENDING_KEY].backgroundTabId;
   if (prevTabId != null) {
     await chrome.tabs.remove(prevTabId).catch(() => {});
   }
 
-  // Crear pestaña en segundo plano SIN quitar el foco del tablero actual
-  const tab = await chrome.tabs.create({ url, active: false });
+  // Abrir OneDrive en pestaña activa temporal para que Chrome no congele la paginación de SharePoint
+  const tab = await chrome.tabs.create({ url, active: true });
   const now = Date.now();
   await chrome.storage.local.set({
     [PENDING_KEY]: {
@@ -57,8 +57,9 @@ async function iniciarEscaneoSilencioso(projectId, url, dashboardTabId) {
       requestedAt: now,
       backgroundTabId: tab.id,
       dashboardTabId: dashboardTabId != null ? dashboardTabId : null,
-      silent: true,
-      woke: false,
+      dashboardWindowId: dashboardWindowId != null ? dashboardWindowId : null,
+      silent: false,
+      woke: true,
     },
     [PROGRESS_KEY]: {
       projectId,
@@ -72,8 +73,7 @@ async function iniciarEscaneoSilencioso(projectId, url, dashboardTabId) {
 }
 
 /**
- * Activa brevemente la pestaña de escaneo cuando una carpeta grande (>25 archivos) necesita
- * descongelar requestAnimationFrame / IntersectionObserver para que SharePoint cargue los lotes 31+.
+ * Respaldo para reactivar la pestaña de escaneo si el usuario cambió de pestaña antes de terminar.
  */
 async function despertarPestanaEscaneo() {
   const data = await chrome.storage.local.get([PENDING_KEY]);
@@ -92,19 +92,22 @@ async function despertarPestanaEscaneo() {
 }
 
 /**
- * Cierra la pestaña silenciosa temporal una vez que OneDrive terminó de reportar el listado.
- * Si se despertó para cargar una carpeta grande, devuelve el foco al tablero de inmediato.
+ * Devuelve el foco al tablero de Aut Super y cierra la pestaña temporal de OneDrive.
+ * Siempre cierra únicamente la pestaña temporal creada por la extensión (bgId), nunca las del usuario.
  */
 async function finalizarEscaneoSilencioso() {
   const data = await chrome.storage.local.get([PENDING_KEY]);
   const pending = data && data[PENDING_KEY];
   const bgId = pending && pending.backgroundTabId;
   const dashId = pending && pending.dashboardTabId;
-  const woke = Boolean(pending && pending.woke);
+  const dashWinId = pending && pending.dashboardWindowId;
 
   await chrome.storage.local.remove([PENDING_KEY, PROGRESS_KEY]);
-  if (woke && dashId != null) {
+  if (dashId != null) {
     await chrome.tabs.update(dashId, { active: true }).catch(() => {});
+  }
+  if (dashWinId != null) {
+    await chrome.windows.update(dashWinId, { focused: true }).catch(() => {});
   }
   if (bgId != null) {
     await chrome.tabs.remove(bgId).catch(() => {});
@@ -112,7 +115,7 @@ async function finalizarEscaneoSilencioso() {
 }
 
 /**
- * Enfoca la pestaña en segundo plano (respaldo si OneDrive pidió inicio de sesión/MFA).
+ * Enfoca la pestaña de escaneo en OneDrive (si el usuario regresó al tablero y desea verla).
  */
 async function enfocarPestanaEscaneo() {
   const data = await chrome.storage.local.get([PENDING_KEY]);
@@ -128,7 +131,7 @@ chrome.action.onClicked.addListener(() => {
   abrirTablero();
 });
 
-// Si la pestaña silenciosa se cierra manualmente antes de terminar, avisar al tablero para detener la animación
+// Si la pestaña temporal se cierra manualmente antes de terminar, avisar al tablero para detener la animación
 chrome.tabs.onRemoved.addListener(async (closedTabId) => {
   const data = await chrome.storage.local.get([PENDING_KEY]);
   const pending = data && data[PENDING_KEY];
@@ -156,7 +159,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === 'START_ONEDRIVE_SCAN' && msg.url) {
     const dashboardTabId = sender && sender.tab ? sender.tab.id : null;
-    iniciarEscaneoSilencioso(msg.projectId || '', msg.url, dashboardTabId)
+    const dashboardWindowId = sender && sender.tab ? sender.tab.windowId : null;
+    iniciarEscaneoSilencioso(msg.projectId || '', msg.url, dashboardTabId, dashboardWindowId)
       .then((res) => sendResponse(res))
       .catch((err) => sendResponse({ ok: false, error: err && err.message ? err.message : String(err) }));
     return true;

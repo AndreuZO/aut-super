@@ -472,7 +472,7 @@
     el.oneDriveNotice.hidden = true;
     el.btnFocusScanTab.hidden = true;
     el.scanAnimTitle.textContent = `Comprobando carpeta ${proj} en OneDrive…`;
-    el.scanAnimSub.textContent = 'Revisando en segundo plano sin abrir otra ventana…';
+    el.scanAnimSub.textContent = 'Leyendo todos los archivos en OneDrive… volverá aquí automáticamente al terminar.';
     el.scanAnimBar.style.width = '18%';
     resetSlowScanTimer(18000);
   }
@@ -540,7 +540,7 @@
           '✓ Este proyecto <strong>no tiene equipos Grado C ni D</strong> — no requiere fotos en OneDrive.';
       } else {
         el.preScanPrompt.innerHTML =
-          `Haz clic en <strong>Verificar en OneDrive</strong> para comprobar los <strong>${reqItems.length}</strong> equipos Grado C y D sin abrir otra ventana.`;
+          `Haz clic en <strong>Verificar en OneDrive</strong> para revisar los <strong>${reqItems.length}</strong> equipos Grado C y D; al terminar volverá aquí automáticamente.`;
       }
       el.kpiGrid.innerHTML =
         `<div class="kpi-mini"><div class="kpi-mini-label">Grado C y D</div><div class="kpi-mini-val">${reqItems.length}</div><div class="kpi-mini-sub">C: ${cCount} · D: ${dCount}</div></div>` +
@@ -976,6 +976,19 @@
     showToast('Archivo CSV descargado');
   });
 
+  function applyIncomingScan(incoming) {
+    if (!incoming || !state.dataset) return false;
+    const proj = state.dataset.primaryProject;
+    if (!proj || incoming.projectId === proj || incoming.projectId === 'CARPETA') {
+      state.scan = { ...incoming, source: 'onedrive' };
+      stopScanAnimation();
+      renderVerificationPanel();
+      showToast('✓ OneDrive verificado');
+      return true;
+    }
+    return false;
+  }
+
   // ---------- Escucha en vivo de progreso y resultado desde OneDrive ----------
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
     chrome.storage.onChanged.addListener((changes, area) => {
@@ -986,18 +999,23 @@
       }
 
       if (changes[LAST_SCAN_KEY] && changes[LAST_SCAN_KEY].newValue) {
-        const incoming = changes[LAST_SCAN_KEY].newValue;
-        if (!state.dataset) return;
-        const proj = state.dataset.primaryProject;
-        if (!proj || incoming.projectId === proj || incoming.projectId === 'CARPETA') {
-          state.scan = { ...incoming, source: 'onedrive' };
-          stopScanAnimation();
-          renderVerificationPanel();
-          showToast('✓ OneDrive verificado');
-        }
+        applyIncomingScan(changes[LAST_SCAN_KEY].newValue);
       }
     });
   }
+
+  // Respaldo al recuperar el foco del tablero: sincronizar si el resultado ya se guardó en storage
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden || !state.scanning || !state.dataset) return;
+    const data = await storageGet([LAST_SCAN_KEY, 'autSuperPendingScan']);
+    const incoming = data && data[LAST_SCAN_KEY];
+    const pending = data && data.autSuperPendingScan;
+    if (incoming && incoming.scannedAt && Date.now() - incoming.scannedAt < 2 * 60 * 1000) {
+      if (!pending) {
+        applyIncomingScan(incoming);
+      }
+    }
+  });
 
   // ---------- Inicialización ----------
   (async function init() {

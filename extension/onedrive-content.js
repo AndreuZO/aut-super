@@ -94,8 +94,8 @@
         await wakeScanTab();
       }
 
-      const hasGrid = Boolean(DOM.findScrollContainer(document));
-      if (hasGrid && !DOM.isGridLoadingMore(document) && elapsed > 6000 && (!document.hidden || !isAuto)) {
+      const scroller = DOM.findScrollContainer(document);
+      if (scroller && !DOM.isGridLoadingMore(document, scroller) && elapsed > 6000 && (!document.hidden || !isAuto)) {
         return 'empty';
       }
       await sleep(300);
@@ -228,7 +228,9 @@
     ui.pillText.textContent = 'Escaneando…';
     ui.badge.textContent = proj;
     ui.toastSub.textContent = isAuto ? `Verificación automática · ${proj}` : `Escaneando ${proj}…`;
-    ui.toastMsg.textContent = 'Recorriendo listado de OneDrive sin descargar archivos…';
+    ui.toastMsg.textContent = isAuto
+      ? 'Leyendo listado completo de OneDrive… volverá al tablero y cerrará esta pestaña al terminar.'
+      : 'Recorriendo listado de OneDrive sin descargar archivos…';
     ui.barFill.style.width = '12%';
 
     try {
@@ -257,7 +259,9 @@
           }
           return;
         }
-        ui.toastMsg.textContent = `Leyendo nombres y responsables… (${count} elementos detectados)`;
+        ui.toastMsg.textContent = isAuto
+          ? `Leyendo archivos… (${count} detectados). Al terminar volverá al tablero automáticamente.`
+          : `Leyendo nombres y responsables… (${count} elementos detectados)`;
         if (isAuto && Date.now() - lastPush > 250) {
           lastPush = Date.now();
           chrome.storage.local.set({

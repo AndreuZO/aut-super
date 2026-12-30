@@ -192,24 +192,47 @@
   }
 
   /**
-   * Detecta si SharePoint muestra un indicador de carga de más filas.
-   * @param {Document|Element} doc
+   * Comprueba si un elemento del DOM es visible (evita falsos positivos con spinners ocultos del shell de SharePoint).
+   * @param {Element|null} el
    * @returns {boolean}
    */
-  function isGridLoadingMore(doc) {
-    return Boolean(
-      doc.querySelector &&
-      doc.querySelector('.ms-Spinner, [role="progressbar"], [aria-busy="true"], [data-automationid="loadingSpinner"]')
-    );
+  function isElementVisible(el) {
+    if (!el) return false;
+    if (typeof el.getBoundingClientRect === 'function') {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    }
+    if (typeof el.offsetParent !== 'undefined') {
+      return el.offsetParent !== null;
+    }
+    return true;
   }
 
   /**
-   * Envía señales reales de scroll (scroll + wheel + scrollIntoView en última fila)
-   * para despertar el cargador paginado de SharePoint (lotes de 30 elementos).
-   * @param {Element} scroller
-   * @param {Document} doc
+   * Detecta si el grid actual muestra un spinner visible de carga de más filas.
+   * Busca únicamente dentro del scroller del grid (no en la barra superior ni en elementos ocultos).
+   * @param {Document|Element} doc
+   * @param {Element|null} [scroller]
+   * @returns {boolean}
    */
-  function nudgeScroller(scroller, doc) {
+  function isGridLoadingMore(doc, scroller) {
+    const scope = scroller && typeof scroller.querySelectorAll === 'function'
+      ? scroller
+      : (findScrollContainer(doc) || doc);
+    if (!scope || typeof scope.querySelectorAll !== 'function') return false;
+    const nodes = scope.querySelectorAll('.ms-Spinner, [data-automationid="loadingSpinner"], [role="progressbar"]');
+    for (const el of nodes) {
+      if (isElementVisible(el)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Envía eventos reales de scroll y rueda sobre el contenedor sin alterar scrollTop
+   * (no usa scrollIntoView porque en SharePoint retrocede scrollTop por el padding inferior y crea bucles).
+   * @param {Element} scroller
+   */
+  function nudgeScroller(scroller) {
     try {
       scroller.dispatchEvent(new Event('scroll', { bubbles: false }));
     } catch (_) {
@@ -222,22 +245,13 @@
     } catch (_) {
       // ignore
     }
-    try {
-      const rows = doc.querySelectorAll('[role="row"][data-automationid^="row-"]:not([data-automationid="row-header"])');
-      const last = rows && rows.length ? rows[rows.length - 1] : null;
-      if (last && typeof last.scrollIntoView === 'function') {
-        last.scrollIntoView({ block: 'end' });
-      }
-    } catch (_) {
-      // ignore
-    }
   }
 
   /**
    * Motor de escaneo virtualizado para SharePoint Spartan Grid (soporta 30, 100, 168, 500+ archivos).
-   * - Usa paso conservador (55% del viewport) para no saltar filas en el medio.
-   * - Detecta cuando Chrome congela rAF/IntersectionObserver en pestaña oculta (límite exacto de 30 filas)
-   *   e invoca `onNeedWake()` para activar brevemente la pestaña y cargar todos los lotes restantes.
+   * - Usa paso conservador (55% del viewport) para garantizar 0 filas saltadas.
+   * - Nunca se congela: aplica límites estrictos de pasadas sin nuevos elementos y tiempo máximo.
+   * - Si la pestaña quedara oculta y congelada en 30 elementos, invoca `onNeedWake()` una sola vez.
    * @param {object} opts
    * @param {Document} opts.doc
    * @param {(ms: number) => Promise<void>} opts.sleep
@@ -246,6 +260,7 @@
    * @param {boolean} [opts.isAuto]
    * @param {number} [opts.stepDelayMs]
    * @param {number} [opts.bottomDelayMs]
+   * @param {number} [opts.maxDurationMs]
    */
   async function scanVirtualizedGrid(opts) {
     const doc = opts.doc;
@@ -253,8 +268,10 @@
     const onProgress = opts.onProgress;
     const onNeedWake = opts.onNeedWake;
     const isAuto = Boolean(opts.isAuto);
-    const stepDelayMs = opts.stepDelayMs != null ? opts.stepDelayMs : 220;
-    const bottomDelayMs = opts.bottomDelayMs != null ? opts.bottomDelayMs : 500;
+    const stepDelayMs = opts.stepDelayMs != null ? opts.stepDelayMs : 180;
+    const bottomDelayMs = opts.bottomDelayMs != null ? opts.bottomDelayMs : 420;
+    const maxDurationMs = opts.maxDurationMs != null ? opts.maxDurationMs : 75000;
+    const startedAt = Date.now();
 
     const collected = new Map();
     let maxRowIndex = 0;
@@ -285,7 +302,7 @@
       if (onProgress) onProgress({ count: collected.size, pct: 35, waking: true });
       const ok = await onNeedWake();
       if (ok) {
-        await sleep(Math.max(stepDelayMs, 550));
+        await sleep(Math.max(stepDelayMs, 500));
         harvest();
       }
       return Boolean(ok);
@@ -294,16 +311,15 @@
     const bounceBottom = async (targetScroller, maxTop) => {
       if (maxTop <= 0) return;
       targetScroller.scrollTop = Math.max(0, maxTop - 160);
-      nudgeScroller(targetScroller, doc);
-      await sleep(Math.min(140, stepDelayMs));
+      nudgeScroller(targetScroller);
+      await sleep(Math.min(120, stepDelayMs));
       targetScroller.scrollTop = maxTop;
-      nudgeScroller(targetScroller, doc);
+      nudgeScroller(targetScroller);
     };
 
     let scroller = findScrollContainer(doc);
 
-    // Si estamos en pestaña oculta y ya hay >= 25 elementos (lote inicial de 30 de SharePoint)
-    // o el contenedor aún no tiene layout (clientHeight === 0), despertar para que Chrome habilite rAF/IntersectionObserver.
+    // Si la pestaña estuviera oculta con >= 25 elementos o sin layout (clientHeight === 0), despertar una vez
     if (doc.hidden && (collected.size >= 25 || !scroller || (scroller.clientHeight || 0) === 0)) {
       await tryWakeIfHidden();
       scroller = findScrollContainer(doc);
@@ -317,16 +333,20 @@
 
     const originalTop = scroller.scrollTop || 0;
     scroller.scrollTop = 0;
-    nudgeScroller(scroller, doc);
+    nudgeScroller(scroller);
     await sleep(stepDelayMs);
     harvest();
 
-    const maxSteps = 800;
+    const maxSteps = 600;
     let bottomStablePasses = 0;
+    let bottomNoProgressPasses = 0;
+    let stalledScrollSteps = 0;
     let lastScrollHeight = scroller.scrollHeight || 0;
+    let lastCollectedCount = collected.size;
 
     for (let step = 0; step < maxSteps; step++) {
-      // Refrescar referencia al scroller por si SharePoint re-renderizó el contenedor tras despertar
+      if (Date.now() - startedAt > maxDurationMs) break;
+
       const freshScroller = findScrollContainer(doc);
       if (freshScroller) scroller = freshScroller;
 
@@ -335,15 +355,18 @@
       if (curScrollHeight > lastScrollHeight + 4) {
         lastScrollHeight = curScrollHeight;
         bottomStablePasses = 0;
+        bottomNoProgressPasses = 0;
       }
 
       const maxTop = Math.max(0, curScrollHeight - clientH);
-      const pct = maxTop > 0 ? Math.min(96, Math.round(((scroller.scrollTop || 0) / maxTop) * 100)) : 96;
+      const curTop = scroller.scrollTop || 0;
+      const pct = maxTop > 0 ? Math.min(96, Math.round((curTop / maxTop) * 100)) : 96;
       if (onProgress) onProgress({ count: collected.size, pct });
 
-      const atBottom = maxTop === 0 || (scroller.scrollTop || 0) >= maxTop - 2;
+      const atBottom = maxTop === 0 || curTop >= maxTop - 4;
       if (atBottom) {
-        // Si llegamos al final con >= 25 archivos y la pestaña sigue oculta, despertar para cargar lote 2+
+        stalledScrollSteps = 0;
+
         if (doc.hidden && !wokeUp && collected.size >= 25) {
           const woke = await tryWakeIfHidden();
           if (woke) {
@@ -352,41 +375,61 @@
             const wokeMaxTop = Math.max(0, (scroller.scrollHeight || 0) - (scroller.clientHeight || 0));
             await bounceBottom(scroller, wokeMaxTop);
             bottomStablePasses = 0;
+            bottomNoProgressPasses = 0;
             continue;
           }
         }
 
-        // Si parece detenido en múltiplo de 30 (ej. 30, 60, 90...), rebotar ligeramente para re-disparar IntersectionObserver
-        if (bottomStablePasses === 2 && collected.size > 0 && collected.size % 30 === 0) {
+        // En múltiplo exacto de 30 (30, 60, 90, 120...), hacer un rebote suave en la pasada 2 para disparar carga
+        if (bottomNoProgressPasses === 2 && collected.size > 0 && collected.size % 30 === 0) {
           await bounceBottom(scroller, maxTop);
         } else {
-          nudgeScroller(scroller, doc);
+          nudgeScroller(scroller);
         }
 
         await sleep(bottomDelayMs);
         const added = harvest();
         const grew = (scroller.scrollHeight || 0) > curScrollHeight + 4;
-        const loading = isGridLoadingMore(doc);
+        const loading = isGridLoadingMore(doc, scroller);
 
-        if (added > 0 || grew || loading) {
+        if (added > 0 || grew) {
           lastScrollHeight = Math.max(lastScrollHeight, scroller.scrollHeight || 0);
+          lastCollectedCount = collected.size;
           bottomStablePasses = 0;
+          bottomNoProgressPasses = 0;
           continue;
         }
 
-        bottomStablePasses++;
-        // Si el conteo es múltiplo exacto de 30 (ej. 30, 60, 90, 120, 150), dar margen extra (~4.5s) para carga lenta de SharePoint
-        const requiredPasses = collected.size > 0 && collected.size % 30 === 0 ? 9 : 4;
-        if (bottomStablePasses >= requiredPasses) break;
+        bottomNoProgressPasses++;
+        if (!loading) {
+          bottomStablePasses++;
+        }
+
+        // Múltiplos de 30 esperan ~3s; cualquier otro conteo finaliza tras ~1.3s; límite duro ~5s incluso con spinner
+        const requiredPasses = collected.size > 0 && collected.size % 30 === 0 ? 7 : 3;
+        const maxLoadingPasses = 12;
+        if (bottomStablePasses >= requiredPasses || bottomNoProgressPasses >= maxLoadingPasses) {
+          break;
+        }
         continue;
       }
 
       // Paso conservador (55% del viewport) para garantizar solapamiento y 0 filas saltadas
+      const prevTop = curTop;
       const jump = Math.max(160, Math.floor((clientH || 360) * 0.55));
-      scroller.scrollTop = Math.min(maxTop, (scroller.scrollTop || 0) + jump);
-      nudgeScroller(scroller, doc);
+      scroller.scrollTop = Math.min(maxTop, curTop + jump);
+      nudgeScroller(scroller);
       await sleep(stepDelayMs);
       harvest();
+
+      // Protección extra: si el scrollTop no logra avanzar y no hay nuevos ítems, evitar bucle infinito
+      if ((scroller.scrollTop || 0) <= prevTop + 1 && collected.size === lastCollectedCount) {
+        stalledScrollSteps++;
+        if (stalledScrollSteps >= 6) break;
+      } else {
+        stalledScrollSteps = 0;
+        lastCollectedCount = collected.size;
+      }
     }
 
     try {

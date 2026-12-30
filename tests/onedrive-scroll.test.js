@@ -12,7 +12,10 @@ const fastSleep = () => Promise.resolve();
  * - Carga en lotes de 30 elementos (pageSize = 30).
  * - Solo monta en el DOM las filas dentro de la ventana visible (React virtualization), desmontando las anteriores.
  * - Mientras `doc.hidden === true`, congela la paginación (simula rAF/IntersectionObserver pausados por Chrome).
- * - Soporta simular `clientHeight = 0` mientras está oculto y retraso/spinner al cargar el siguiente lote.
+ * - Permite simular:
+ *   * `scrollIntoView` que retrocede `scrollTop` 48px (padding inferior real de SharePoint).
+ *   * `[role="progressbar"]` oculto o permanente en el shell global de SharePoint.
+ *   * Spinner visible atascado permanentemente dentro del grid.
  */
 function createMockSharePointGrid({
   totalItems,
@@ -22,6 +25,8 @@ function createMockSharePointGrid({
   startHidden = true,
   zeroClientHeightWhileHidden = false,
   batchDelayNudges = 0,
+  permanentShellSpinner = false,
+  stuckVisibleGridSpinner = false,
   projectId = '1195581',
 }) {
   const allItems = Array.from({ length: totalItems }, (_, i) => {
@@ -38,6 +43,7 @@ function createMockSharePointGrid({
   let loadedCount = Math.min(pageSize, totalItems);
   let pendingBatchDelay = 0;
   let loadingSpinner = false;
+  let scrollEvents = 0;
 
   function makeRowElement(item) {
     const checkbox = {
@@ -55,7 +61,13 @@ function createMockSharePointGrid({
       },
       innerText: nameCell.innerText,
       textContent: nameCell.textContent,
-      scrollIntoView: () => {},
+      // Simula el comportamiento real de Chrome con el padding inferior de 48px de SharePoint
+      scrollIntoView: () => {
+        const maxTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        if (scroller.scrollTop > maxTop - 48) {
+          scroller.scrollTop = Math.max(0, maxTop - 48);
+        }
+      },
       querySelector: (sel) => {
         if (sel.includes('selection-checkbox')) return checkbox;
         if (sel.includes('field-LinkFilename') || sel.includes('textWrapper')) return nameCell;
@@ -63,6 +75,15 @@ function createMockSharePointGrid({
       },
     };
   }
+
+  const visibleSpinnerNode = {
+    getBoundingClientRect: () => ({ width: 24, height: 24 }),
+    offsetParent: {},
+  };
+  const hiddenSpinnerNode = {
+    getBoundingClientRect: () => ({ width: 0, height: 0 }),
+    offsetParent: null,
+  };
 
   const scroller = {
     scrollTop: 0,
@@ -74,7 +95,15 @@ function createMockSharePointGrid({
       return loadedCount * rowHeight + 48;
     },
     getAttribute: (k) => (k === 'data-is-scrollable' ? 'true' : k === 'data-automationid' ? 'spgrid' : null),
+    querySelectorAll: (sel) => {
+      if (sel.includes('ms-Spinner') || sel.includes('progressbar')) {
+        if (stuckVisibleGridSpinner || loadingSpinner) return [visibleSpinnerNode];
+        if (permanentShellSpinner) return [hiddenSpinnerNode];
+      }
+      return [];
+    },
     dispatchEvent: () => {
+      scrollEvents++;
       // Mientras la pestaña está oculta, Chrome congela rAF/IntersectionObserver y SharePoint NO carga el lote 2+
       if (doc.hidden) return;
       const maxTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
@@ -108,28 +137,37 @@ function createMockSharePointGrid({
     body: { innerText: '', textContent: '' },
     querySelector: (sel) => {
       if (sel.includes('spgrid') || sel.includes('odspSpartanList')) return scroller;
-      if (sel.includes('ms-Spinner') || sel.includes('progressbar')) return loadingSpinner ? {} : null;
+      if (sel.includes('ms-Spinner') || sel.includes('progressbar')) {
+        return (loadingSpinner || permanentShellSpinner || stuckVisibleGridSpinner) ? visibleSpinnerNode : null;
+      }
       return null;
     },
     querySelectorAll: (sel) => {
       if (sel.includes('columnheader')) return [];
       if (sel.includes('role="row"')) return getVisibleRowElements();
+      if (sel.includes('ms-Spinner') || sel.includes('progressbar')) {
+        if (permanentShellSpinner) return [hiddenSpinnerNode];
+        if (stuckVisibleGridSpinner || loadingSpinner) return [visibleSpinnerNode];
+      }
       return [];
     },
   };
 
-  return { doc, scroller, allItems };
+  return {
+    doc,
+    scroller,
+    allItems,
+    getScrollEvents: () => scrollEvents,
+  };
 }
 
-test('Escaneo de carpeta grande (168 archivos tipo proyecto 1195581) despierta pestaña oculta y recolecta 168/168 sin perder ninguno', async () => {
+test('Escaneo de carpeta grande (168 archivos tipo proyecto 1195581) recolecta 168/168 sin perder ninguno', async () => {
   const sim = createMockSharePointGrid({
     totalItems: 168,
-    startHidden: true,
+    startHidden: false,
+    permanentShellSpinner: true,
     projectId: '1195581',
   });
-
-  let wakeCalls = 0;
-  const progressLog = [];
 
   const result = await Dom.scanVirtualizedGrid({
     doc: sim.doc,
@@ -137,24 +175,12 @@ test('Escaneo de carpeta grande (168 archivos tipo proyecto 1195581) despierta p
     isAuto: true,
     stepDelayMs: 0,
     bottomDelayMs: 0,
-    onProgress: (p) => progressLog.push(p),
-    onNeedWake: async () => {
-      wakeCalls++;
-      sim.doc.hidden = false;
-      return true;
-    },
   });
 
   assert.equal(result.folderState, 'ok');
-  assert.equal(wakeCalls, 1, 'Debe despertar exactamente una vez la pestaña congelada');
-  assert.equal(result.wokeUp, true);
-  assert.equal(result.items.length, 168, 'Debe recolectar los 168 archivos completos, nunca truncar en 30');
+  assert.equal(result.items.length, 168, 'Debe recolectar los 168 archivos completos');
+  assert.equal(new Set(result.items.map((x) => x.name)).size, 168);
 
-  const names = new Set(result.items.map((x) => x.name));
-  assert.equal(names.size, 168, 'No debe haber duplicados ni saltos en los 168 nombres');
-  assert.ok(progressLog.some((p) => p.waking === true), 'Debe reportar fase waking al tablero');
-
-  // Validar conciliación completa contra 168 equipos Grado C/D
   const excelItems = sim.allItems.map((it, i) => ({
     unique: `1195581${String(i + 1).padStart(4, '0')}`,
     project: '1195581',
@@ -174,11 +200,56 @@ test('Escaneo de carpeta grande (168 archivos tipo proyecto 1195581) despierta p
   assert.equal(rec.summary.completionPct, 100);
 });
 
-test('Carpeta pequeña (15 archivos) se escanea 100% silenciosa en segundo plano sin despertar la pestaña', async () => {
+test('Anti-congelamiento: carpeta de 101 archivos con spinner oculto del shell y padding inferior NO se congela', async () => {
   const sim = createMockSharePointGrid({
-    totalItems: 15,
+    totalItems: 101,
+    startHidden: false,
+    permanentShellSpinner: true,
+    projectId: '1195581',
+  });
+
+  const progressLog = [];
+  const result = await Dom.scanVirtualizedGrid({
+    doc: sim.doc,
+    sleep: fastSleep,
+    isAuto: true,
+    stepDelayMs: 0,
+    bottomDelayMs: 0,
+    onProgress: (p) => progressLog.push(p),
+  });
+
+  assert.equal(result.folderState, 'ok');
+  assert.equal(result.items.length, 101);
+  assert.equal(progressLog[progressLog.length - 1].pct, 100, 'Debe llegar a 100% y cerrar');
+  assert.ok(sim.getScrollEvents() < 80, `No debe entrar en bucle (eventos: ${sim.getScrollEvents()})`);
+});
+
+test('Anti-congelamiento: incluso con un spinner visible atascado dentro del grid finaliza por límite duro', async () => {
+  const sim = createMockSharePointGrid({
+    totalItems: 101,
+    startHidden: false,
+    stuckVisibleGridSpinner: true,
+    projectId: '1195581',
+  });
+
+  const result = await Dom.scanVirtualizedGrid({
+    doc: sim.doc,
+    sleep: fastSleep,
+    isAuto: true,
+    stepDelayMs: 0,
+    bottomDelayMs: 0,
+  });
+
+  assert.equal(result.folderState, 'ok');
+  assert.equal(result.items.length, 101);
+  assert.ok(sim.getScrollEvents() < 120, `Debe cortar por límite duro sin colgarse (eventos: ${sim.getScrollEvents()})`);
+});
+
+test('Si la pestaña se oculta a mitad (startHidden=true), despierta una sola vez y recolecta 168/168', async () => {
+  const sim = createMockSharePointGrid({
+    totalItems: 168,
     startHidden: true,
-    projectId: '1200733',
+    projectId: '1195581',
   });
 
   let wakeCalls = 0;
@@ -195,16 +266,14 @@ test('Carpeta pequeña (15 archivos) se escanea 100% silenciosa en segundo plano
     },
   });
 
-  assert.equal(result.folderState, 'ok');
-  assert.equal(result.items.length, 15);
-  assert.equal(wakeCalls, 0, 'Carpetas pequeñas (<25 archivos) no deben cambiar de pestaña');
-  assert.equal(result.wokeUp, false);
+  assert.equal(wakeCalls, 1);
+  assert.equal(result.items.length, 168);
 });
 
 test('Carpeta con múltiplo exacto de 30 (60 archivos) y red lenta con spinner recolecta 60/60 sin cortarse en 30', async () => {
   const sim = createMockSharePointGrid({
     totalItems: 60,
-    startHidden: true,
+    startHidden: false,
     batchDelayNudges: 3,
     projectId: '1195582',
   });
@@ -215,10 +284,6 @@ test('Carpeta con múltiplo exacto de 30 (60 archivos) y red lenta con spinner r
     isAuto: true,
     stepDelayMs: 0,
     bottomDelayMs: 0,
-    onNeedWake: async () => {
-      sim.doc.hidden = false;
-      return true;
-    },
   });
 
   assert.equal(result.folderState, 'ok');
