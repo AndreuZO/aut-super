@@ -10,6 +10,7 @@
   const SIG_EOCD = 0x06054b50;
   const SIG_CDH = 0x02014b50;
   const SIG_LFH = 0x04034b50;
+  const UTF8_DECODER = new TextDecoder('utf-8');
 
   /**
    * Decodifica entidades XML básicas y numéricas.
@@ -89,7 +90,6 @@
 
     const totalEntries = view.getUint16(eocdPos + 10, true);
     const cdOffset = view.getUint32(eocdPos + 16, true);
-    const decoder = new TextDecoder('utf-8');
     const entries = new Map();
 
     let pos = cdOffset;
@@ -104,7 +104,7 @@
       const extraLen = view.getUint16(pos + 30, true);
       const commentLen = view.getUint16(pos + 32, true);
       const lfhOffset = view.getUint32(pos + 42, true);
-      const name = decoder.decode(data.subarray(pos + 46, pos + 46 + nameLen));
+      const name = UTF8_DECODER.decode(data.subarray(pos + 46, pos + 46 + nameLen));
       entries.set(name, { method, compSize, uncompSize, lfhOffset });
       pos += 46 + nameLen + extraLen + commentLen;
     }
@@ -166,7 +166,7 @@
     } else {
       throw new Error(`Método de compresión ZIP no soportado (${entry.method}) en ${path}`);
     }
-    return new TextDecoder('utf-8').decode(unpacked);
+    return UTF8_DECODER.decode(unpacked);
   }
 
   /**
@@ -208,8 +208,10 @@
     return list;
   }
 
+  const COL_INDEX_CACHE = new Map();
+
   /**
-   * Convierte una referencia de celda Excel ("A1", "AB12") a índice de columna base 0.
+   * Convierte una referencia de celda Excel ("A1", "AB12") a índice de columna base 0 (con caché por letra).
    * @param {string} ref
    * @returns {number}
    */
@@ -217,15 +219,20 @@
     const m = /^([A-Z]+)/i.exec(ref || '');
     if (!m) return -1;
     const letters = m[1].toUpperCase();
+    const cached = COL_INDEX_CACHE.get(letters);
+    if (cached !== undefined) return cached;
     let idx = 0;
     for (let i = 0; i < letters.length; i++) {
       idx = idx * 26 + (letters.charCodeAt(i) - 64);
     }
-    return idx - 1;
+    const result = idx - 1;
+    COL_INDEX_CACHE.set(letters, result);
+    return result;
   }
 
   /**
    * Parsea el XML de una hoja (xl/worksheets/sheetN.xml) en una matriz de filas.
+   * Evita crear objetos de atributos por celda para leer 1,000+ filas en milisegundos.
    * @param {string} xml
    * @param {string[]} sharedStrings
    * @returns {string[][]}
@@ -234,6 +241,8 @@
     const rows = [];
     const rowRe = /<row\b[^>]*>([\s\S]*?)<\/row>/g;
     const cellRe = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+    const refRe = /\br="([A-Za-z]+)\d+"/;
+    const typeRe = /\bt="([^"]+)"/;
     const vRe = /<v\b[^>]*>([\s\S]*?)<\/v>/;
     const tRe = /<t\b[^>]*>([\s\S]*?)<\/t>/g;
 
@@ -247,19 +256,21 @@
       cellRe.lastIndex = 0;
       let cm;
       while ((cm = cellRe.exec(rowXml)) !== null) {
-        const attrs = parseAttrs(cm[1]);
+        const attrStr = cm[1];
         const body = cm[2] || '';
-        const colIdx = attrs.r ? colRefToIndex(attrs.r) : fallbackCol;
+        const refMatch = refRe.exec(attrStr);
+        const colIdx = refMatch ? colRefToIndex(refMatch[1]) : fallbackCol;
         fallbackCol = colIdx + 1;
         if (colIdx < 0) continue;
 
-        const type = attrs.t || 'n';
+        const typeMatch = typeRe.exec(attrStr);
+        const type = typeMatch ? typeMatch[1] : 'n';
         let val = '';
         if (type === 's') {
           const vm = vRe.exec(body);
           if (vm) {
-            const si = parseInt(vm[1].trim(), 10);
-            val = Number.isFinite(si) && si >= 0 && si < sharedStrings.length ? sharedStrings[si] : '';
+            const si = parseInt(vm[1], 10);
+            val = si >= 0 && si < sharedStrings.length ? sharedStrings[si] : '';
           }
         } else if (type === 'inlineStr') {
           tRe.lastIndex = 0;
@@ -270,7 +281,7 @@
         } else if (type === 'b') {
           const vm = vRe.exec(body);
           val = vm && vm[1].trim() === '1' ? 'TRUE' : 'FALSE';
-        } else {
+        } else if (body) {
           const vm = vRe.exec(body);
           val = vm ? decodeXmlEntities(vm[1]) : '';
         }

@@ -492,6 +492,9 @@
     return 'other';
   }
 
+  let cachedProjId = '';
+  let cachedProjRe = null;
+
   /**
    * Extrae el Unique de 11 dígitos presente en el nombre de un archivo de OneDrive.
    * Si aparecen varios bloques de 11 dígitos, prioriza el que comienza con projectId.
@@ -502,17 +505,21 @@
    */
   function extractUniqueFromFilename(filename, projectId) {
     const s = String(filename || '');
+    const projStr = projectId ? String(projectId) : '';
     const matches = s.match(/(?<!\d)\d{11}(?!\d)/g);
     if (matches && matches.length) {
-      if (projectId) {
-        const pref = matches.find((m) => m.startsWith(String(projectId)));
+      if (projStr) {
+        const pref = matches.find((m) => m.startsWith(projStr));
         if (pref) return pref;
       }
       return matches[0];
     }
-    if (projectId && /^\d{5,9}$/.test(String(projectId))) {
-      const reProj = new RegExp(`(?<!\\d)${projectId}\\d{3,5}(?!\\d)`);
-      const m = reProj.exec(s);
+    if (projStr && /^\d{5,9}$/.test(projStr)) {
+      if (projStr !== cachedProjId) {
+        cachedProjId = projStr;
+        cachedProjRe = new RegExp(`(?<!\\d)${projStr}\\d{3,5}(?!\\d)`);
+      }
+      const m = cachedProjRe.exec(s);
       if (m) return m[0];
     }
     return null;
@@ -1019,13 +1026,15 @@
       const kept = [];
       let remaining = lines.length;
       const footerReserve = 165;
+      let accEncodedLen = 0;
 
       for (let i = 0; i < lines.length; i++) {
-        const candidate = [...kept, lines[i]].join('\n');
-        if (encodeURIComponent(candidate).length + footerReserve > maxEncodedLen && kept.length >= 2) {
+        const lineEncodedLen = encodeURIComponent(lines[i]).length + (kept.length > 0 ? 3 : 0); // %0A = 3 chars
+        if (accEncodedLen + lineEncodedLen + footerReserve > maxEncodedLen && kept.length >= 2) {
           break;
         }
         kept.push(lines[i]);
+        accEncodedLen += lineEncodedLen;
         remaining = lines.length - kept.length;
       }
 

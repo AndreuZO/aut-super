@@ -88,13 +88,25 @@
     return { method: 0, data: raw };
   }
 
+  const UTF8_ENCODER = new TextEncoder();
+  const RE_NEEDS_XML_ESC = /[&<>"'\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/;
+
   /**
-   * Empaqueta archivos de texto UTF-8 en un contenedor ZIP válido con CRC-32.
+   * Empaqueta archivos de texto UTF-8 en un contenedor ZIP válido con CRC-32 (compresión en paralelo).
    * @param {Array<{ name: string, content: string }>} files
    * @returns {Promise<Uint8Array>}
    */
   async function buildZip(files) {
-    const encoder = new TextEncoder();
+    const encoded = await Promise.all(
+      files.map(async (f) => {
+        const nameBytes = UTF8_ENCODER.encode(f.name);
+        const rawBytes = UTF8_ENCODER.encode(f.content);
+        const crc = crc32(rawBytes);
+        const { method, data: compBytes } = await deflateRaw(rawBytes);
+        return { nameBytes, rawBytes, crc, method, compBytes };
+      })
+    );
+
     const localChunks = [];
     const centralChunks = [];
     let offset = 0;
@@ -102,11 +114,8 @@
     const dosTime = 0;
     const dosDate = ((2026 - 1980) << 9) | (1 << 5) | 1;
 
-    for (const f of files) {
-      const nameBytes = encoder.encode(f.name);
-      const rawBytes = encoder.encode(f.content);
-      const crc = crc32(rawBytes);
-      const { method, data: compBytes } = await deflateRaw(rawBytes);
+    for (const item of encoded) {
+      const { nameBytes, rawBytes, crc, method, compBytes } = item;
 
       const lfh = new Uint8Array(30);
       const lv = new DataView(lfh.buffer);
@@ -186,12 +195,14 @@
   }
 
   /**
-   * Escapa texto para XML 1.0 eliminando caracteres de control inválidos.
+   * Escapa texto para XML 1.0 eliminando caracteres de control inválidos (ruta rápida sin regex en textos limpios).
    * @param {string} val
    * @returns {string}
    */
   function escXml(val) {
-    return String(val == null ? '' : val)
+    const s = String(val == null ? '' : val);
+    if (!RE_NEEDS_XML_ESC.test(s)) return s;
+    return s
       .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -238,11 +249,20 @@
         maxCols = rawRows[r].length;
       }
     }
-    // Recortar columnas finales vacías sin encabezado
+    // Recortar columnas finales vacías sin encabezado (sin copiar el arreglo)
     while (maxCols > 1) {
-      const h = String(rawHeader[maxCols - 1] == null ? '' : rawHeader[maxCols - 1]).trim();
-      const anyVal = rawRows.slice(1).some((r) => r && String(r[maxCols - 1] == null ? '' : r[maxCols - 1]).trim() !== '');
-      if (!h && !anyVal) maxCols--;
+      const col = maxCols - 1;
+      const h = String(rawHeader[col] == null ? '' : rawHeader[col]).trim();
+      if (h) break;
+      let anyVal = false;
+      for (let r = 1; r < rawRows.length; r++) {
+        const row = rawRows[r];
+        if (row && row[col] != null && String(row[col]).trim() !== '') {
+          anyVal = true;
+          break;
+        }
+      }
+      if (!anyVal) maxCols--;
       else break;
     }
 

@@ -346,12 +346,13 @@
 
   // Escuchar cambios de URL SPA dentro de SharePoint y nuevas solicitudes desde el tablero
   setInterval(() => {
+    if (document.hidden) return;
     if (location.href !== lastUrl) {
       lastUrl = location.href;
       refreshBadge();
       checkPendingScan();
     }
-  }, 800);
+  }, 900);
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes[PENDING_KEY] && changes[PENDING_KEY].newValue) {

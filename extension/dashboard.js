@@ -666,50 +666,37 @@
     el.auditorSection.hidden = false;
     el.scanMetaTime.textContent = when ? `Actualizado a las ${when}` : '';
 
-    if (!rec.byAuditor.length) {
-      el.auditorCards.innerHTML = '<div class="muted">Este proyecto no tiene equipos Grado C o D.</div>';
-    } else {
-      el.auditorCards.innerHTML = rec.byAuditor
-        .map((a) => {
-          const miss = a.missing > 0;
-          const mappedEmail = Core.lookupAuditorTeamsUser(a.auditor, state.teamsDirectory);
-          const btnTitle = mappedEmail
-            ? `Abrir chat de ${a.auditor} (${mappedEmail}) en Teams con el aviso listo`
-            : `Vincular chat de Teams de ${a.auditor} y abrir con el aviso listo`;
-          return (
-            `<div class="auditor-row ${miss ? 'has-missing' : ''}">` +
-              `<span class="auditor-name" data-filter-aud="${escapeHtml(a.auditor)}" title="Filtrar por ${escapeHtml(a.auditor)}">${escapeHtml(a.auditor)}</span>` +
-              `<div class="progress-track"><div class="progress-fill ${miss ? 'has-missing' : ''}" style="width:${a.completionPct}%"></div></div>` +
-              `<span class="auditor-count ${miss ? 'count-miss' : 'count-ok'}">${miss ? `Faltan ${a.missing}` : 'Completo ✓'}</span>` +
-              (miss
-                ? `<button type="button" class="btn btn-teams btn-xs" data-teams-aud="${escapeHtml(a.auditor)}" title="${escapeHtml(btnTitle)}">` +
-                    `<svg class="ic" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2.5" y="4" width="13" height="16" rx="2.5" fill="rgba(255,255,255,.2)" stroke="currentColor" stroke-width="1.8"/><path d="M6.5 9h5M9 9v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="18.5" cy="9.5" r="2.2" fill="currentColor"/><path d="M16 14h4a2 2 0 0 1 2 2v2.5a1.5 1.5 0 0 1-1.5 1.5H16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>` +
-                    `<span>Abrir en Teams</span>` +
-                  `</button>`
-                : `<button type="button" class="btn btn-xs" data-filter-aud="${escapeHtml(a.auditor)}">Ver</button>`) +
-            `</div>`
-          );
-        })
-        .join('');
-
-      el.auditorCards.querySelectorAll('[data-filter-aud]').forEach((node) => {
-        node.addEventListener('click', () => {
-          const aud = node.getAttribute('data-filter-aud');
-          state.auditorFilter = state.auditorFilter === aud ? '' : aud;
-          el.selectAuditorFilter.value = state.auditorFilter;
-          renderDetailTable();
-        });
-      });
-
-      el.auditorCards.querySelectorAll('[data-teams-aud]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const aud = btn.getAttribute('data-teams-aud');
-          await openAuditorInTeams(rec, aud);
-        });
-      });
-    }
-
+    renderAuditorCards(rec);
     renderDetailSection(rec);
+  }
+
+  function renderAuditorCards(rec) {
+    if (!rec || !rec.byAuditor.length) {
+      el.auditorCards.innerHTML = '<div class="muted">Este proyecto no tiene equipos Grado C o D.</div>';
+      return;
+    }
+    el.auditorCards.innerHTML = rec.byAuditor
+      .map((a) => {
+        const miss = a.missing > 0;
+        const mappedEmail = Core.lookupAuditorTeamsUser(a.auditor, state.teamsDirectory);
+        const btnTitle = mappedEmail
+          ? `Abrir chat de ${a.auditor} (${mappedEmail}) en Teams con el aviso listo`
+          : `Vincular chat de Teams de ${a.auditor} y abrir con el aviso listo`;
+        return (
+          `<div class="auditor-row ${miss ? 'has-missing' : ''}">` +
+            `<span class="auditor-name" data-filter-aud="${escapeHtml(a.auditor)}" title="Filtrar por ${escapeHtml(a.auditor)}">${escapeHtml(a.auditor)}</span>` +
+            `<div class="progress-track"><div class="progress-fill ${miss ? 'has-missing' : ''}" style="width:${a.completionPct}%"></div></div>` +
+            `<span class="auditor-count ${miss ? 'count-miss' : 'count-ok'}">${miss ? `Faltan ${a.missing}` : 'Completo ✓'}</span>` +
+            (miss
+              ? `<button type="button" class="btn btn-teams btn-xs" data-teams-aud="${escapeHtml(a.auditor)}" title="${escapeHtml(btnTitle)}">` +
+                  `<svg class="ic" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2.5" y="4" width="13" height="16" rx="2.5" fill="rgba(255,255,255,.2)" stroke="currentColor" stroke-width="1.8"/><path d="M6.5 9h5M9 9v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="18.5" cy="9.5" r="2.2" fill="currentColor"/><path d="M16 14h4a2 2 0 0 1 2 2v2.5a1.5 1.5 0 0 1-1.5 1.5H16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>` +
+                  `<span>Abrir en Teams</span>` +
+                `</button>`
+              : `<button type="button" class="btn btn-xs" data-filter-aud="${escapeHtml(a.auditor)}">Ver</button>`) +
+          `</div>`
+        );
+      })
+      .join('');
   }
 
   // ---------- Render: Detalle con Combo Boxes y 5 columnas limpias ----------
@@ -752,10 +739,12 @@
       if (state.statusFilter === 'Grade D' && r.grade !== 'Grade D') return false;
       if (state.auditorFilter && (r.auditor || '(Sin auditor)') !== state.auditorFilter) return false;
       if (q) {
-        const hay = Core.normalizeText(
-          [r.unique, r.model, r.serial, r.auditor, ...r.uploaders, ...r.files.map((f) => f.name)].join(' ')
-        );
-        if (!hay.includes(q)) return false;
+        if (r._searchIndex === undefined) {
+          r._searchIndex = Core.normalizeText(
+            [r.unique, r.model, r.serial, r.auditor, ...r.uploaders, ...r.files.map((f) => f.name)].join(' ')
+          );
+        }
+        if (!r._searchIndex.includes(q)) return false;
       }
       return true;
     });
@@ -1091,9 +1080,31 @@
     renderDetailTable();
   });
 
+  let searchDebounceTimer = null;
   el.inputSearch.addEventListener('input', () => {
     state.searchText = el.inputSearch.value;
-    renderDetailTable();
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = setTimeout(() => {
+      renderDetailTable();
+    }, 110);
+  });
+
+  // Delegación única para filas de auditores (0 fuga de listeners al refrescar)
+  el.auditorCards.addEventListener('click', (e) => {
+    const rec = state.reconciliation;
+    if (!rec) return;
+    const teamsBtn = e.target.closest('[data-teams-aud]');
+    if (teamsBtn) {
+      openAuditorInTeams(rec, teamsBtn.getAttribute('data-teams-aud'));
+      return;
+    }
+    const filterNode = e.target.closest('[data-filter-aud]');
+    if (filterNode) {
+      const aud = filterNode.getAttribute('data-filter-aud');
+      state.auditorFilter = state.auditorFilter === aud ? '' : aud;
+      el.selectAuditorFilter.value = state.auditorFilter;
+      renderDetailTable();
+    }
   });
 
   el.btnCopyTeamsAll.addEventListener('click', () => {
@@ -1128,22 +1139,22 @@
           `</div>`
       )
       .join('');
-
-    el.teamsDirList.querySelectorAll('[data-del-teams]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const key = btn.getAttribute('data-del-teams');
-        if (Object.prototype.hasOwnProperty.call(Core.DEFAULT_TEAMS_DIRECTORY, key)) {
-          state.teamsDirectory[key] = '';
-        } else {
-          delete state.teamsDirectory[key];
-        }
-        await storageSet({ [STORAGE_TEAMS_DIR]: state.teamsDirectory });
-        renderTeamsDirectory();
-        if (state.reconciliation) renderVerificationPanel();
-        showToast(`Se quitó a ${key} del directorio`);
-      });
-    });
   }
+
+  el.teamsDirList.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-del-teams]');
+    if (!btn) return;
+    const key = btn.getAttribute('data-del-teams');
+    if (Object.prototype.hasOwnProperty.call(Core.DEFAULT_TEAMS_DIRECTORY, key)) {
+      state.teamsDirectory[key] = '';
+    } else {
+      delete state.teamsDirectory[key];
+    }
+    await storageSet({ [STORAGE_TEAMS_DIR]: state.teamsDirectory });
+    renderTeamsDirectory();
+    if (state.reconciliation) renderAuditorCards(state.reconciliation);
+    showToast(`Se quitó a ${key} del directorio`);
+  });
 
   async function saveTeamsUser(name, email) {
     const cleanName = String(name || '').trim();
@@ -1152,7 +1163,7 @@
     state.teamsDirectory[cleanName] = cleanEmail;
     await storageSet({ [STORAGE_TEAMS_DIR]: state.teamsDirectory });
     renderTeamsDirectory();
-    if (state.reconciliation) renderVerificationPanel();
+    if (state.reconciliation) renderAuditorCards(state.reconciliation);
     return true;
   }
 
@@ -1186,16 +1197,16 @@
     setTimeout(() => el.inputTeamsModalEmail.focus(), 30);
   }
 
-  async function openAuditorInTeams(rec, auditorName) {
+  function openAuditorInTeams(rec, auditorName) {
     const fullMessage = Core.buildTeamsAlertMessage(rec, auditorName);
     const compactMessage = Core.buildTeamsAlertMessage(rec, auditorName, { compact: true });
-    // Copiar siempre al portapapeles como respaldo (útil si supera ~120 faltantes)
+    // Copiar en paralelo SIN bloquear el clic del usuario (evita bloqueo de ventana emergente en Chrome)
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(fullMessage);
+        navigator.clipboard.writeText(fullMessage).catch(() => {});
       }
     } catch (_) {
-      // continuar con la apertura de Teams
+      // continuar con la apertura inmediata de Teams
     }
 
     const mappedEmail = Core.lookupAuditorTeamsUser(auditorName, state.teamsDirectory);
@@ -1241,7 +1252,7 @@
     }
   });
 
-  async function submitTeamsModal() {
+  function submitTeamsModal() {
     const pending = state.pendingTeamsModal;
     if (!pending) return;
     const email = el.inputTeamsModalEmail.value.trim();
@@ -1251,9 +1262,9 @@
       el.inputTeamsModalEmail.focus();
       return;
     }
-    await saveTeamsUser(pending.auditorName, email);
     closeTeamsModal();
     launchOfficialTeamsChat(pending.auditorName, email, pending.fullMessage, pending.compactMessage);
+    saveTeamsUser(pending.auditorName, email).catch(() => {});
   }
 
   el.btnTeamsModalSave.addEventListener('click', submitTeamsModal);

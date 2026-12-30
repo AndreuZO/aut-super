@@ -268,27 +268,28 @@
     const onProgress = opts.onProgress;
     const onNeedWake = opts.onNeedWake;
     const isAuto = Boolean(opts.isAuto);
-    const stepDelayMs = opts.stepDelayMs != null ? opts.stepDelayMs : 180;
-    const bottomDelayMs = opts.bottomDelayMs != null ? opts.bottomDelayMs : 420;
+    const stepDelayMs = opts.stepDelayMs != null ? opts.stepDelayMs : 150;
+    const bottomDelayMs = opts.bottomDelayMs != null ? opts.bottomDelayMs : 360;
     const maxDurationMs = opts.maxDurationMs != null ? opts.maxDurationMs : 75000;
     const startedAt = Date.now();
 
     const collected = new Map();
     let maxRowIndex = 0;
+    let cachedEditorAutoId = detectEditorColumnAutoId(doc);
 
     const harvest = () => {
       const before = collected.size;
-      const rows = collectVisibleRows(doc);
-      for (const row of rows) {
+      if (!cachedEditorAutoId) cachedEditorAutoId = detectEditorColumnAutoId(doc);
+      const nodes = doc.querySelectorAll('[role="row"][data-automationid^="row-"]');
+      for (const el of nodes) {
+        const idx = parseInt(el.getAttribute('aria-rowindex') || '0', 10);
+        if (idx > maxRowIndex) maxRowIndex = idx;
+        const row = extractRowFromElement(el, cachedEditorAutoId);
+        if (!row) continue;
         const prev = collected.get(row.rowId);
         if (!prev || (!prev.uploader && row.uploader)) {
           collected.set(row.rowId, row);
         }
-      }
-      const rowEls = doc.querySelectorAll('[role="row"][aria-rowindex]');
-      for (const el of rowEls) {
-        const idx = parseInt(el.getAttribute('aria-rowindex') || '0', 10);
-        if (idx > maxRowIndex) maxRowIndex = idx;
       }
       return collected.size - before;
     };
