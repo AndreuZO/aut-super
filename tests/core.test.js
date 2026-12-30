@@ -223,18 +223,39 @@ test('lookupAuditorTeamsUser y buildTeamsChatDeepLink generan enlaces oficiales 
   assert.ok(shortLink.url.startsWith('https://teams.microsoft.com/l/chat/0/0?users=dariog%40sa.epctech.com&message='));
   assert.equal(shortLink.truncated, false);
 
-  // Mensaje largo (55 Uniques): recorta por línea completa sin romper URL ni cortar un Unique
-  const longLines = ['Hola Dario, faltan 55 fotos del proyecto 1195581:'];
-  for (let i = 1; i <= 55; i++) {
-    longLines.push(`- 1195581${String(i).padStart(4, '0')} (Grade C) — Latitude 5420`);
-  }
-  const longMsg = longLines.join('\n');
-  const longLink = Core.buildTeamsChatDeepLink('dariog@sa.epctech.com', longMsg);
-  assert.ok(longLink);
-  assert.equal(longLink.truncated, true);
-  assert.equal(longLink.fullMessage, longMsg);
-  assert.ok(longLink.url.length < 2000, `URL debe mantenerse segura (<2000 chars), fue ${longLink.url.length}`);
-  assert.ok(longLink.sentMessage.includes('Ctrl+V'));
+  // Caso real Dario (55 Uniques): con modo compacto entran los 55 COMPLETOS sin recortar nada (< 2,048 chars)
+  const missing55 = Array.from({ length: 55 }, (_, i) => ({
+    unique: `1195581${String(i + 1).padStart(4, '0')}`,
+    grade: i < 54 ? 'Grade C' : 'Grade D',
+    model: 'LATITUDE 3420',
+    auditor: 'Dario Gonzales',
+  }));
+  const rec55 = { projectId: '1195581', missing: missing55 };
+  const full55 = Core.buildTeamsAlertMessage(rec55, 'Dario Gonzales');
+  const compact55 = Core.buildTeamsAlertMessage(rec55, 'Dario Gonzales', { compact: true });
+  const link55 = Core.buildTeamsChatDeepLink('dariog@sa.epctech.com', full55, { compactMessage: compact55 });
+  assert.ok(link55);
+  assert.equal(link55.compacted, true);
+  assert.equal(link55.truncated, false, 'Los 55 Uniques deben caber completos sin recorte');
+  assert.ok(link55.url.length < 2048, `URL debe cumplir INTERNET_MAX_URL_LENGTH (<2048), fue ${link55.url.length}`);
+  assert.ok(link55.sentMessage.includes('11955810055'), 'Debe incluir hasta el último Unique (#55)');
+
+  // Caso extremo (150 Uniques): recorta por línea completa manteniéndose bajo 2,048 chars
+  const missing150 = Array.from({ length: 150 }, (_, i) => ({
+    unique: `1195581${String(i + 1).padStart(4, '0')}`,
+    grade: 'Grade C',
+    model: 'LATITUDE 3420',
+    auditor: 'Dario Gonzales',
+  }));
+  const rec150 = { projectId: '1195581', missing: missing150 };
+  const full150 = Core.buildTeamsAlertMessage(rec150, 'Dario Gonzales');
+  const compact150 = Core.buildTeamsAlertMessage(rec150, 'Dario Gonzales', { compact: true });
+  const link150 = Core.buildTeamsChatDeepLink('dariog@sa.epctech.com', full150, { compactMessage: compact150 });
+  assert.ok(link150);
+  assert.equal(link150.truncated, true);
+  assert.equal(link150.fullMessage, full150);
+  assert.ok(link150.url.length < 2048, `URL debe mantenerse segura (<2048 chars), fue ${link150.url.length}`);
+  assert.ok(link150.sentMessage.includes('Ctrl+V'));
 
   // Correo inválido devuelve null
   assert.equal(Core.buildTeamsChatDeepLink('invalido', 'Hola'), null);

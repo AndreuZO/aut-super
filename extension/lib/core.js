@@ -800,12 +800,16 @@
   }
 
   /**
-   * Genera un texto limpio listo para pegar en Microsoft Teams notificando faltantes.
+   * Genera un texto limpio listo para pegar o prellenar en Microsoft Teams notificando faltantes.
+   * Con `{ compact: true }` agrupa por grado con 1 Unique por línea para que hasta ~120 equipos
+   * quepan completos dentro del límite oficial de URL de Microsoft Teams (2,048 caracteres).
    * @param {object} reconciliation Resultado de reconcileEvidence()
    * @param {string} [auditorFilter] Si se indica, filtra solo para ese auditor.
+   * @param {{ compact?: boolean }} [options]
    * @returns {string}
    */
-  function buildTeamsAlertMessage(reconciliation, auditorFilter) {
+  function buildTeamsAlertMessage(reconciliation, auditorFilter, options) {
+    const compact = Boolean(options && options.compact);
     const proj = reconciliation.projectId || 'SIN-PROYECTO';
     const list = auditorFilter
       ? reconciliation.missing.filter((r) => (r.auditor || '(Sin auditor)') === auditorFilter)
@@ -813,6 +817,22 @@
 
     if (!list.length) {
       return `Proyecto ${proj}: verificación completa — todos los equipos Grado C/D tienen evidencia en OneDrive.`;
+    }
+
+    if (compact) {
+      const who = auditorFilter ? ` (${auditorFilter})` : '';
+      const lines = [`Proyecto ${proj} - Faltan ${list.length} fotos en OneDrive${who}:`];
+      const byGrade = new Map();
+      for (const it of list) {
+        const g = it.grade || 'Grado C/D';
+        if (!byGrade.has(g)) byGrade.set(g, []);
+        byGrade.get(g).push(it.unique);
+      }
+      for (const [grade, uniques] of [...byGrade.entries()].sort((a, b) => compareGrades(a[0], b[0]))) {
+        lines.push(`${grade} (${uniques.length}):`);
+        for (const u of uniques) lines.push(u);
+      }
+      return lines.join('\n');
     }
 
     const lines = [`⚠️ Proyecto ${proj} — Faltan evidencias Grado C/D en OneDrive (${list.length}):`];
@@ -968,26 +988,37 @@
 
   /**
    * Construye el enlace oficial de Microsoft Teams (https://teams.microsoft.com/l/chat/0/0?users=...&message=...)
-   * recortando limpiamente por líneas si el mensaje supera el límite seguro de URL (sin cortar códigos Unique).
+   * respetando el límite oficial de Windows/Teams (INTERNET_MAX_URL_LENGTH = 2,048 caracteres).
+   * Si el mensaje detallado supera el límite, cambia automáticamente a `compactMessage` (donde caben ~120 Uniques
+   * completos sin recorte); solo si incluso la versión compacta supera 2,048 recorta limpiamente por líneas.
    * @param {string} userEmail Usuario de Chat de Teams (ej. dariog@sa.epctech.com)
-   * @param {string} message Mensaje completo a prellenar en el borrador de Teams
-   * @param {{ maxEncodedLen?: number }} [options]
-   * @returns {{ url: string, fullMessage: string, sentMessage: string, truncated: boolean }|null}
+   * @param {string} message Mensaje detallado completo
+   * @param {{ maxEncodedLen?: number, compactMessage?: string }} [options]
+   * @returns {{ url: string, fullMessage: string, sentMessage: string, compacted: boolean, truncated: boolean }|null}
    */
   function buildTeamsChatDeepLink(userEmail, message, options) {
     const cleanEmail = String(userEmail || '').trim().toLowerCase();
     if (!isValidTeamsUser(cleanEmail)) return null;
 
     const fullMessage = String(message || '').trim();
-    const maxEncodedLen = (options && options.maxEncodedLen) || 1400;
+    const compactCandidate = options && options.compactMessage ? String(options.compactMessage).trim() : '';
+    const prefixLen = `${TEAMS_CHAT_BASE_URL}?users=${encodeURIComponent(cleanEmail)}&message=`.length;
+    const maxEncodedLen = (options && options.maxEncodedLen) || Math.max(1200, 2000 - prefixLen);
+
     let sentMessage = fullMessage;
+    let compacted = false;
     let truncated = false;
 
-    if (encodeURIComponent(fullMessage).length > maxEncodedLen) {
-      const lines = fullMessage.split(/\r?\n/);
+    if (encodeURIComponent(sentMessage).length > maxEncodedLen && compactCandidate) {
+      sentMessage = compactCandidate;
+      compacted = true;
+    }
+
+    if (encodeURIComponent(sentMessage).length > maxEncodedLen) {
+      const lines = sentMessage.split(/\r?\n/);
       const kept = [];
       let remaining = lines.length;
-      const footerReserve = 170;
+      const footerReserve = 165;
 
       for (let i = 0; i < lines.length; i++) {
         const candidate = [...kept, lines[i]].join('\n');
@@ -1000,7 +1031,7 @@
 
       if (remaining > 0) {
         truncated = true;
-        kept.push(`... (+${remaining} línea(s) más — lista completa copiada en portapapeles, pega con Ctrl+V si deseas enviarla completa)`);
+        kept.push(`... (+${remaining} más — lista completa copiada, pega con Ctrl+V)`);
         sentMessage = kept.join('\n');
       }
     }
@@ -1009,7 +1040,7 @@
       `${TEAMS_CHAT_BASE_URL}?users=${encodeURIComponent(cleanEmail)}` +
       `&message=${encodeURIComponent(sentMessage)}`;
 
-    return { url, fullMessage, sentMessage, truncated };
+    return { url, fullMessage, sentMessage, compacted, truncated };
   }
 
   return {

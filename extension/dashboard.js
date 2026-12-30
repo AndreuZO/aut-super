@@ -1156,12 +1156,12 @@
     return true;
   }
 
-  function launchOfficialTeamsChat(auditorName, userEmail, fullMessage) {
-    const link = Core.buildTeamsChatDeepLink(userEmail, fullMessage);
+  function launchOfficialTeamsChat(auditorName, userEmail, fullMessage, compactMessage) {
+    const link = Core.buildTeamsChatDeepLink(userEmail, fullMessage, { compactMessage });
     if (!link) return false;
     window.open(link.url, '_blank', 'noopener,noreferrer');
     if (link.truncated) {
-      showToast(`Abriendo Teams (${auditorName}) — lista completa también copiada al portapapeles`);
+      showToast(`Abriendo Teams (${auditorName}) — lista muy larga: versión completa copiada al portapapeles`);
     } else {
       showToast(`Abriendo chat de ${auditorName} en Teams`);
     }
@@ -1174,8 +1174,8 @@
     state.pendingTeamsModal = null;
   }
 
-  function openTeamsLinkModal(auditorName, fullMessage) {
-    state.pendingTeamsModal = { auditorName, fullMessage };
+  function openTeamsLinkModal(auditorName, fullMessage, compactMessage) {
+    state.pendingTeamsModal = { auditorName, fullMessage, compactMessage };
     el.teamsModalTitle.textContent = `Vincular Teams — ${auditorName}`;
     el.teamsModalDesc.innerHTML =
       `Ingresa el usuario de <strong>Chat</strong> de <strong>${escapeHtml(auditorName)}</strong> (ej. <code>dariog@sa.epctech.com</code>). ` +
@@ -1188,7 +1188,8 @@
 
   async function openAuditorInTeams(rec, auditorName) {
     const fullMessage = Core.buildTeamsAlertMessage(rec, auditorName);
-    // Copiar siempre al portapapeles como respaldo (útil si la lista es muy larga)
+    const compactMessage = Core.buildTeamsAlertMessage(rec, auditorName, { compact: true });
+    // Copiar siempre al portapapeles como respaldo (útil si supera ~120 faltantes)
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(fullMessage);
@@ -1199,10 +1200,10 @@
 
     const mappedEmail = Core.lookupAuditorTeamsUser(auditorName, state.teamsDirectory);
     if (mappedEmail) {
-      launchOfficialTeamsChat(auditorName, mappedEmail, fullMessage);
+      launchOfficialTeamsChat(auditorName, mappedEmail, fullMessage, compactMessage);
       return;
     }
-    openTeamsLinkModal(auditorName, fullMessage);
+    openTeamsLinkModal(auditorName, fullMessage, compactMessage);
   }
 
   el.btnAddTeamsUser.addEventListener('click', async () => {
@@ -1252,7 +1253,7 @@
     }
     await saveTeamsUser(pending.auditorName, email);
     closeTeamsModal();
-    launchOfficialTeamsChat(pending.auditorName, email, pending.fullMessage);
+    launchOfficialTeamsChat(pending.auditorName, email, pending.fullMessage, pending.compactMessage);
   }
 
   el.btnTeamsModalSave.addEventListener('click', submitTeamsModal);
