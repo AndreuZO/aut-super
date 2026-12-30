@@ -82,6 +82,7 @@
     btnCancelScan: $('btnCancelScan'),
     oneDriveNotice: $('oneDriveNotice'),
     kpiGrid: $('kpiGrid'),
+    extraNoticeBanner: $('extraNoticeBanner'),
     otherUploaderBanner: $('otherUploaderBanner'),
     auditorSection: $('auditorSection'),
     scanMetaTime: $('scanMetaTime'),
@@ -574,6 +575,7 @@
     if (!state.scan) {
       el.labelVerifyOneDrive.textContent = state.scanning ? 'Comprobando…' : 'Verificar en OneDrive';
       el.oneDriveNotice.hidden = true;
+      el.extraNoticeBanner.hidden = true;
       el.otherUploaderBanner.hidden = true;
       el.auditorSection.hidden = true;
       el.detailSection.hidden = true;
@@ -613,6 +615,11 @@
     state.reconciliation = rec;
     const sum = rec.summary;
 
+    const subidosSub =
+      sum.totalOneDriveUniques > sum.coveredCount
+        ? `${sum.completionPct}% · ${sum.totalOneDriveUniques} en carpeta`
+        : `${sum.completionPct}% completo`;
+
     // Solo 3 indicadores principales grandes y descansados
     el.kpiGrid.innerHTML =
       `<div class="kpi-mini">` +
@@ -623,13 +630,15 @@
       `<div class="kpi-mini kpi-ok">` +
         `<div class="kpi-mini-label">Subidos</div>` +
         `<div class="kpi-mini-val">${sum.coveredCount}</div>` +
-        `<div class="kpi-mini-sub">${sum.completionPct}% completo</div>` +
+        `<div class="kpi-mini-sub">${escapeHtml(subidosSub)}</div>` +
       `</div>` +
       `<div class="kpi-mini ${sum.missingCount > 0 ? 'kpi-danger' : 'kpi-ok'}">` +
         `<div class="kpi-mini-label">${sum.missingCount > 0 ? 'Faltan subir' : 'Todo completo'}</div>` +
         `<div class="kpi-mini-val">${sum.missingCount}</div>` +
         `<div class="kpi-mini-sub">${sum.missingCount > 0 ? 'Revisar abajo' : 'Sin pendientes'}</div>` +
       `</div>`;
+
+    renderExtraNoticeBanner(rec);
 
     if (sum.otherUploaderCount > 0) {
       el.otherUploaderBanner.textContent =
@@ -786,33 +795,95 @@
       .join('');
   }
 
-  function renderExtraPanels(rec) {
-    const blocks = [];
+  function renderExtraNoticeBanner(rec) {
+    const sum = rec.summary;
+    const hasExtra = rec.extraInOneDrive.length > 0;
+    const hasUnnamed = rec.unnamedFiles.length > 0;
+    const hasSubfolders = rec.subfolders.length > 0;
 
-    if (rec.subfolders.length > 0) {
-      blocks.push(
-        `<details class="extra-box" open>` +
-          `<summary>Atención: hay ${rec.subfolders.length} subcarpeta(s) dentro del proyecto en OneDrive</summary>` +
-          `<ul>${rec.subfolders.map((f) => `<li><strong>${escapeHtml(f.name)}</strong>${f.uploader ? ` — ${escapeHtml(f.uploader)}` : ''}</li>`).join('')}</ul>` +
-        `</details>`
+    if (!hasExtra && !hasUnnamed && !hasSubfolders) {
+      el.extraNoticeBanner.hidden = true;
+      el.extraNoticeBanner.innerHTML = '';
+      return;
+    }
+
+    const headParts = [];
+    if (hasExtra) {
+      const catBreakdown = (sum.extraByCategory || [])
+        .map((c) => `${c.count} ${escapeHtml(c.label)}`)
+        .join(', ');
+      headParts.push(
+        `En OneDrive hay <strong>${sum.totalOneDriveUniques}</strong> equipos distintos ` +
+        `(<strong>${sum.coveredCount}</strong> Grado C/D + <strong>${sum.extraUniqueCount}</strong> fuera de alcance` +
+        `${catBreakdown ? `: ${catBreakdown}` : ''}).`
+      );
+    }
+    if (hasUnnamed) {
+      headParts.push(
+        `<strong>${rec.unnamedFiles.length}</strong> ${rec.unnamedFiles.length === 1 ? 'archivo' : 'archivos'} sin código Unique de 11 dígitos.`
+      );
+    }
+    if (hasSubfolders) {
+      headParts.push(
+        `<strong>${rec.subfolders.length}</strong> ${rec.subfolders.length === 1 ? 'subcarpeta' : 'subcarpetas'} dentro del proyecto.`
       );
     }
 
-    if (rec.extraInOneDrive.length > 0 || rec.unnamedFiles.length > 0) {
-      const totalExtra = rec.extraInOneDrive.length + rec.unnamedFiles.length;
-      const itemsHtml = [
-        ...rec.extraInOneDrive.map((e) => `<li><strong>${escapeHtml(e.unique)}</strong> — ${escapeHtml(e.reason)}</li>`),
-        ...rec.unnamedFiles.map((f) => `<li><strong>${escapeHtml(f.name)}</strong> — sin código Unique de 11 dígitos</li>`),
-      ].join('');
-      blocks.push(
-        `<details class="extra-box">` +
-          `<summary>Ver archivos adicionales en OneDrive (${totalExtra})</summary>` +
-          `<ul>${itemsHtml}</ul>` +
-        `</details>`
+    const listItems = [];
+    for (const e of rec.extraInOneDrive) {
+      const media = e.fileCount === 1 ? '1 archivo' : `${e.fileCount} archivos`;
+      const who = e.uploaders && e.uploaders.length ? ` · Subió: ${escapeHtml(e.uploaders.join(', '))}` : '';
+      listItems.push(
+        `<li>` +
+          `<a class="unique-link" href="${escapeHtml(e.iinvisionUrl || `https://iinvision.epcglobalsolutions.com/Item/Details/${e.unique}`)}" target="_blank" rel="noopener noreferrer">${escapeHtml(e.unique)}</a>` +
+          `<span class="notice-extra-tag">${escapeHtml(e.categoryLabel || e.excelGrade || 'Fuera de alcance')}</span>` +
+          `<span class="notice-extra-meta">${escapeHtml(media)}${who}</span>` +
+        `</li>`
+      );
+    }
+    for (const f of rec.unnamedFiles) {
+      const who = f.uploader ? ` · Subió: ${escapeHtml(f.uploader)}` : '';
+      listItems.push(
+        `<li>` +
+          `<strong>${escapeHtml(f.name)}</strong>` +
+          `<span class="notice-extra-tag">Sin Unique</span>` +
+          `<span class="notice-extra-meta">Nombre sin código de 11 dígitos${who}</span>` +
+        `</li>`
+      );
+    }
+    for (const sf of rec.subfolders) {
+      const who = sf.uploader ? ` · ${escapeHtml(sf.uploader)}` : '';
+      listItems.push(
+        `<li>` +
+          `<strong>${escapeHtml(sf.name)}</strong>` +
+          `<span class="notice-extra-tag">Subcarpeta</span>` +
+          `<span class="notice-extra-meta">Revisar contenido manualmente${who}</span>` +
+        `</li>`
       );
     }
 
-    el.extraPanels.innerHTML = blocks.join('');
+    const totalNotices = rec.extraInOneDrive.length + rec.unnamedFiles.length + rec.subfolders.length;
+    el.extraNoticeBanner.innerHTML =
+      `<details class="notice-extra-details">` +
+        `<summary>` +
+          `<span class="notice-extra-head">` +
+            `<svg class="notice-extra-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
+              `<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>` +
+            `</svg>` +
+            `<span><strong>Aviso de carpeta:</strong> ${headParts.join(' ')}</span>` +
+          `</span>` +
+          `<span class="notice-extra-toggle">Ver ${totalNotices}</span>` +
+        `</summary>` +
+        `<div class="notice-extra-body">` +
+          `<ul class="notice-extra-list">${listItems.join('')}</ul>` +
+        `</div>` +
+      `</details>`;
+    el.extraNoticeBanner.hidden = false;
+  }
+
+  function renderExtraPanels() {
+    // Unificado en la notificación superior (#extraNoticeBanner) para evitar duplicidad al final de la tabla
+    el.extraPanels.innerHTML = '';
   }
 
   function renderAll() {

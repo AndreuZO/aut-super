@@ -689,17 +689,29 @@
 
     // Archivos en OneDrive que no pertenecen a los Grado C/D requeridos
     const extraInOneDrive = [];
+    const extraCategoryMap = new Map();
     for (const [unique, bucket] of filesByUnique.entries()) {
       if (requiredSet.has(unique)) continue;
       const matchedItem = itemByUnique.get(unique);
+      let categoryLabel = 'No figura en Excel';
       let reason = 'No figura en el Excel de este proyecto';
-      if (matchedItem) {
-        reason = matchedItem.grade
-          ? `En el Excel figura como ${matchedItem.grade} (no requiere evidencia C/D)`
-          : 'En el Excel figura sin grado / sin auditar';
+      if (matchedItem && matchedItem.isExcluded) {
+        categoryLabel = `${matchedItem.productType || 'BOS/Accesorio'} (excluido)`;
+        reason = `Equipo excluido (${matchedItem.productType || 'BOS/Accesorio'}) — no requiere evidencia C/D`;
+      } else if (matchedItem) {
+        if (matchedItem.grade) {
+          categoryLabel = matchedItem.grade;
+          reason = `En el Excel figura como ${matchedItem.grade} (no requiere evidencia C/D)`;
+        } else {
+          categoryLabel = 'Sin grado';
+          reason = 'En el Excel figura sin grado / sin auditar';
+        }
       }
+      extraCategoryMap.set(categoryLabel, (extraCategoryMap.get(categoryLabel) || 0) + 1);
       extraInOneDrive.push({
         unique,
+        iinvisionUrl: `${IINVISION_ITEM_BASE}${unique}`,
+        categoryLabel,
         fileCount: bucket.files.length,
         photoCount: bucket.photoCount,
         videoCount: bucket.videoCount,
@@ -711,6 +723,9 @@
       });
     }
     extraInOneDrive.sort((a, b) => a.unique.localeCompare(b.unique));
+    const extraByCategory = [...extraCategoryMap.entries()]
+      .map(([label, count]) => ({ label, count }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'es'));
 
     // Resumen agrupado por Auditor responsable
     const auditorMap = new Map();
@@ -747,6 +762,7 @@
     const gradeCCount = requiredItems.filter((i) => i.grade === 'Grade C').length;
     const gradeDCount = requiredItems.filter((i) => i.grade === 'Grade D').length;
     const coveredCount = ok.length + otherUploader.length;
+    const multiFileUniqueCount = rows.filter((r) => r.fileCount > 1).length;
 
     return {
       projectId,
@@ -760,11 +776,14 @@
         otherUploaderCount: otherUploader.length,
         missingCount: missing.length,
         extraUniqueCount: extraInOneDrive.length,
+        extraByCategory,
         unnamedFileCount: unnamedFiles.length,
         subfolderCount: subfolders.length,
         unauditedCount: unauditedItems.length,
         excludedCount: excludedItems.length,
         totalOneDriveFiles: (onedriveEntries || []).filter((e) => !e.isFolder).length,
+        totalOneDriveUniques: filesByUnique.size,
+        multiFileUniqueCount,
         completionPct: requiredItems.length ? Math.round((coveredCount / requiredItems.length) * 100) : 100,
       },
       rows,

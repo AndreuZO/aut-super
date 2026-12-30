@@ -129,6 +129,11 @@ test('reconcileEvidence agrupa múltiples fotos/videos por Unique, excluye BOS, 
 
   assert.equal(rec.extraInOneDrive.length, 1);
   assert.equal(rec.extraInOneDrive[0].unique, '12007330002');
+  assert.equal(rec.extraInOneDrive[0].categoryLabel, 'Grade B');
+  assert.ok(rec.extraInOneDrive[0].iinvisionUrl.includes('12007330002'));
+  assert.equal(rec.summary.totalOneDriveUniques, 4);
+  assert.equal(rec.summary.multiFileUniqueCount, 1);
+  assert.deepEqual(rec.summary.extraByCategory, [{ label: 'Grade B', count: 1 }]);
   assert.equal(rec.unnamedFiles.length, 1);
   assert.equal(rec.subfolders.length, 1);
 
@@ -139,4 +144,58 @@ test('reconcileEvidence agrupa múltiples fotos/videos por Unique, excluye BOS, 
   const csv = Core.buildReportCsv(rec);
   assert.ok(csv.includes('FALTA EVIDENCIA'));
   assert.ok(csv.includes('OK (Subido por otro usuario)'));
+});
+
+test('reconcileEvidence explica discrepancia de carpeta (ej. 95 en OneDrive = 91 C/D + 4 Grade B)', () => {
+  const items = [];
+  for (let i = 1; i <= 168; i++) {
+    items.push({
+      unique: `1195581${String(i).padStart(4, '0')}`,
+      project: '1195581',
+      productType: 'Notebook',
+      grade: i <= 139 ? 'Grade C' : 'Grade D',
+      auditor: 'Dario Gonzales',
+      isAudited: true,
+      isExcluded: false,
+      requiresEvidence: true,
+    });
+  }
+  const gradeBExtras = ['11955810235', '11955810264', '11955810274', '11955810285'];
+  for (const u of gradeBExtras) {
+    items.push({
+      unique: u,
+      project: '1195581',
+      productType: 'Notebook',
+      grade: 'Grade B',
+      auditor: 'Dario Gonzales',
+      isAudited: true,
+      isExcluded: false,
+      requiresEvidence: false,
+    });
+  }
+
+  const onedriveEntries = [];
+  for (let i = 1; i <= 91; i++) {
+    const u = `1195581${String(i).padStart(4, '0')}`;
+    onedriveEntries.push({ name: `${u} photo1.jpg`, uploader: 'Dario Gonzales', isFolder: false });
+    if (i <= 4) {
+      onedriveEntries.push({ name: `${u} photo2.jpg`, uploader: 'Dario Gonzales', isFolder: false });
+    }
+  }
+  for (const u of gradeBExtras) {
+    onedriveEntries.push({ name: `${u} extra.jpg`, uploader: 'Luis Angel Espinoza Quispe', isFolder: false });
+  }
+
+  const rec = Core.reconcileEvidence(items, onedriveEntries, { projectId: '1195581' });
+  assert.equal(rec.summary.totalRequired, 168);
+  assert.equal(rec.summary.coveredCount, 91);
+  assert.equal(rec.summary.missingCount, 77);
+  assert.equal(rec.summary.totalOneDriveUniques, 95);
+  assert.equal(rec.summary.extraUniqueCount, 4);
+  assert.equal(rec.summary.multiFileUniqueCount, 4);
+  assert.deepEqual(rec.summary.extraByCategory, [{ label: 'Grade B', count: 4 }]);
+  assert.deepEqual(
+    rec.extraInOneDrive.map((e) => e.unique),
+    ['11955810235', '11955810264', '11955810274', '11955810285']
+  );
 });
