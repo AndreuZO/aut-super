@@ -461,7 +461,8 @@
     if (hasAuditorRowField) rowFieldCols.push(auditorCol);
     if (!rowFieldCols.length) rowFieldCols.push(uniqueCol);
 
-    const collapseAuditors = hasAuditorRowField && !showAuditors;
+    const collapseAuditors = hasAuditorRowField && !showAuditors && rowFieldCols.length >= 2;
+    const parentOfAuditorCol = collapseAuditors ? rowFieldCols[rowFieldCols.length - 2] : -1;
     const maxVisibleDepth = collapseAuditors ? rowFieldCols.length - 2 : rowFieldCols.length - 1;
 
     const hasPageField = productTypeCol >= 0 && !rowFieldCols.includes(productTypeCol);
@@ -708,7 +709,7 @@
         );
       } else if (rowFieldCols.includes(c)) {
         const list = sharedByCol.get(c).list;
-        const sdAttr = collapseAuditors && c === conditionCol ? ' sd="0"' : '';
+        const sdAttr = collapseAuditors && c === parentOfAuditorCol ? ' sd="0"' : '';
         const itemsXml = list.map((_, idx) => `<item${sdAttr} x="${idx}"/>`).join('');
         const extraData = c === uniqueCol ? ' dataField="1"' : '';
         pivotFieldsXml.push(

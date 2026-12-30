@@ -9,9 +9,10 @@
 
   const RE_MODIFIED_BY = /(?:modificado\s+por|modified\s+by|creado\s+por|created\s+by)\s+([^\r\n]+)/i;
   const RE_TRAILING_SIZE = /\s*\d+(?:[.,]\d+)?\s*(?:bytes?|kb|mb|gb|tb|elementos?|items?)\s*$/i;
-  const RE_TRAILING_DATE = /\s*(?:hace\s+\d+\s+\w+|ayer|hoy|yesterday|today|\d{1,2}\s+de\s+[a-záéíóú]+|\d{1,2}\/\d{1,2}\/\d{2,4}).*$/i;
+  const RE_TRAILING_DATE = /\s*(?:hace\s+(?:\d+|un[oa]?|unos?)\s+\w+|ahora\s+mismo|ayer|hoy|just\s+now|a\s+few\s+seconds\s+ago|about\s+an?\s+\w+\s+ago|an?\s+\w+\s+ago|yesterday|today|\d{1,2}\s+de\s+[a-záéíóú]+|\d{1,2}\/\d{1,2}\/\d{2,4}).*$/i;
   const RE_FOLDER_SIZE = /\b\d+\s*(?:elementos?|items?)\b/i;
   const RE_HAS_EXTENSION = /\.[a-z0-9]{2,5}$/i;
+  const RE_SAFE_AUTO_ID = /^[A-Za-z0-9_-]+$/;
 
   /**
    * Limpia un texto de autor extraído de la vista compacta (ej. "Modificado por Luis Angel Espinoza Quispe66,6 KB").
@@ -106,7 +107,8 @@
     if (!name) return null;
 
     // 1) Vista ancha: columna dedicada "Modificado por" / "Modified By" (detectada dinámicamente o por IDs estándar)
-    const dynamicCell = editorAutoId ? rowEl.querySelector(`[data-automationid="${editorAutoId}"]`) : null;
+    const safeEditorId = editorAutoId && RE_SAFE_AUTO_ID.test(editorAutoId) ? editorAutoId : null;
+    const dynamicCell = safeEditorId ? rowEl.querySelector(`[data-automationid="${safeEditorId}"]`) : null;
     const editorCell = dynamicCell || rowEl.querySelector(
       '[data-automationid="field-Editor"], [data-automationid="field-ModifiedBy"], [data-automationid="field-Author"]'
     );
@@ -160,6 +162,7 @@
 
   /**
    * Detecta si la página actual de OneDrive muestra carpeta vacía o error de ruta inexistente.
+   * Evita falsos positivos con números de proyecto o tamaños que contengan "404".
    * @param {Document} doc
    * @returns {'ok'|'empty'|'not_found'}
    */
@@ -168,12 +171,12 @@
     if (visible.length > 0) return 'ok';
     const bodyText = (doc.body && (doc.body.innerText || doc.body.textContent) || '').toLowerCase();
     if (
-      /esta carpeta est[aá] vac[ií]a|this folder is empty|no hay elementos|no items/i.test(bodyText)
+      /esta carpeta est[aá] vac[ií]a|this folder is empty|no hay elementos|no items to show|no hay nada aqu[ií]/i.test(bodyText)
     ) {
       return 'empty';
     }
     if (
-      /no se encontr[oó]|item might not exist|elemento puede que no exista|404|something went wrong|algo sali[oó] mal|no tienes acceso|access denied/i.test(bodyText)
+      /no se encontr[oó]|item might not exist|elemento puede que no exista|\berror\s*404\b|\b404\s+(?:not\s+found|file\s+not\s+found)|something went wrong|algo sali[oó] mal|no tienes acceso|access denied|sorry,\s+something\s+went\s+wrong/i.test(bodyText)
     ) {
       return 'not_found';
     }

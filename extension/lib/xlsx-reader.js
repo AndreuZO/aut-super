@@ -80,7 +80,11 @@
       }
     }
     if (eocdPos === -1) {
-      throw new Error('El archivo no es un Excel (.xlsx) válido (firma ZIP no encontrada).');
+      // Detectar firma OLE2 (archivos .xls antiguos 97-2003 o .xlsx protegidos con contraseña)
+      if (data.byteLength >= 8 && view.getUint32(0, true) === 0xe011cfd0) {
+        throw new Error('Este archivo es Excel antiguo (.xls) o está protegido con contraseña. Guárdalo como .xlsx normal desde Excel.');
+      }
+      throw new Error('El archivo no es un Excel (.xlsx) válido.');
     }
 
     const totalEntries = view.getUint16(eocdPos + 10, true);
@@ -109,14 +113,40 @@
   }
 
   /**
-   * Extrae una entrada de texto UTF-8 de un ZIP previamente indexado.
+   * Normaliza rutas relativas ZIP (ej. "xl/../xl/worksheets/sheet1.xml" -> "xl/worksheets/sheet1.xml").
+   * @param {string} p
+   * @returns {string}
+   */
+  function normalizeZipPath(p) {
+    const segs = String(p || '').replace(/\\/g, '/').replace(/^\/+/, '').split('/');
+    const out = [];
+    for (const s of segs) {
+      if (!s || s === '.') continue;
+      if (s === '..') out.pop();
+      else out.push(s);
+    }
+    return out.join('/');
+  }
+
+  /**
+   * Extrae una entrada de texto UTF-8 de un ZIP previamente indexado (con respaldo sin distinción de mayúsculas).
    * @param {Uint8Array} data
    * @param {Map} entries
    * @param {string} path
    * @returns {Promise<string|null>}
    */
   async function readZipText(data, entries, path) {
-    const entry = entries.get(path);
+    const norm = normalizeZipPath(path);
+    let entry = entries.get(norm);
+    if (!entry) {
+      const lower = norm.toLowerCase();
+      for (const [k, v] of entries.entries()) {
+        if (k.toLowerCase() === lower) {
+          entry = v;
+          break;
+        }
+      }
+    }
     if (!entry) return null;
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
     const off = entry.lfhOffset;

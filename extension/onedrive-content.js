@@ -63,18 +63,19 @@
   }
 
   /**
-   * Espera a que aparezcan filas del grid o un mensaje de carpeta vacía / error.
+   * Espera a que aparezcan filas del grid o un mensaje confirmado de carpeta vacía / error.
    * @param {number} timeoutMs
    */
-  async function waitForGridReady(timeoutMs = 15000) {
+  async function waitForGridReady(timeoutMs = 18000) {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
       const rows = DOM.collectVisibleRows(document);
       if (rows.length > 0) return 'ok';
+      const elapsed = Date.now() - start;
       const state = DOM.detectFolderState(document);
       const hasGrid = Boolean(DOM.findScrollContainer(document));
-      if (state === 'not_found') return 'not_found';
-      if (hasGrid && state === 'empty' && Date.now() - start > 2600) return 'empty';
+      if (state === 'not_found' && elapsed > 1200) return 'not_found';
+      if (hasGrid && state === 'empty' && elapsed > 3000) return 'empty';
       await sleep(300);
     }
     return DOM.detectFolderState(document);
@@ -83,10 +84,11 @@
   /**
    * Recorre el grid virtualizado de OneDrive ([data-automationid="spgrid"]) de arriba a abajo
    * recolectando todos los archivos y sus responsables sin descargar nada.
+   * Soporta carga diferida de SharePoint (lotes de 30 en 30 en carpetas con 100+ archivos).
    * @param {(info: { count: number, pct: number }) => void} [onProgress]
    */
   async function scanCurrentFolder(onProgress) {
-    const initialState = await waitForGridReady(15000);
+    const initialState = await waitForGridReady(18000);
     if (initialState !== 'ok') {
       return {
         folderState: initialState,
@@ -110,35 +112,49 @@
     const scroller = DOM.findScrollContainer(document);
     if (!scroller || scroller.scrollHeight <= scroller.clientHeight + 8) {
       harvest();
+      await sleep(350);
+      harvest();
       if (onProgress) onProgress({ count: collected.size, pct: 100 });
       return { folderState: 'ok', items: [...collected.values()] };
     }
 
     const originalTop = scroller.scrollTop;
     scroller.scrollTop = 0;
-    await sleep(180);
+    await sleep(220);
     harvest();
 
-    const maxSteps = 260;
+    const maxSteps = 320;
     let bottomStablePasses = 0;
+    let lastScrollHeight = scroller.scrollHeight;
 
     for (let step = 0; step < maxSteps; step++) {
-      const maxTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      const curScrollHeight = scroller.scrollHeight;
+      if (curScrollHeight > lastScrollHeight + 4) {
+        lastScrollHeight = curScrollHeight;
+        bottomStablePasses = 0;
+      }
+
+      const maxTop = Math.max(0, curScrollHeight - scroller.clientHeight);
       const pct = maxTop > 0 ? Math.min(96, Math.round((scroller.scrollTop / maxTop) * 100)) : 100;
       if (onProgress) onProgress({ count: collected.size, pct });
 
       if (scroller.scrollTop >= maxTop - 2) {
         const added = harvest();
-        if (added === 0) bottomStablePasses++;
-        else bottomStablePasses = 0;
-        if (bottomStablePasses >= 2) break;
-        await sleep(220);
+        const isLoadingMore = Boolean(document.querySelector('.ms-Spinner, [role="progressbar"]'));
+        if (added > 0 || isLoadingMore || scroller.scrollHeight > curScrollHeight + 4) {
+          bottomStablePasses = 0;
+        } else {
+          bottomStablePasses++;
+        }
+        // Esperar 4 pasadas estables (~1.8s) para permitir que SharePoint cargue el siguiente lote de 30 archivos
+        if (bottomStablePasses >= 4) break;
+        await sleep(450);
         continue;
       }
 
-      const jump = Math.max(240, Math.floor((scroller.clientHeight || 400) * 0.78));
+      const jump = Math.max(220, Math.floor((scroller.clientHeight || 400) * 0.72));
       scroller.scrollTop = Math.min(maxTop, scroller.scrollTop + jump);
-      await sleep(170);
+      await sleep(200);
       harvest();
     }
 

@@ -177,6 +177,9 @@
         throw new Error('No se encontraron equipos con código Unique válido en el archivo.');
       }
 
+      if (state.scanning) {
+        await sendBg({ type: 'CANCEL_ONEDRIVE_SCAN' });
+      }
       stopScanAnimation();
       closeTypeCombo();
       state.fileName = file.name;
@@ -192,17 +195,21 @@
       el.inputSearch.value = '';
       el.pivotCopyFeedback.hidden = true;
 
+      // Solo reutilizar un escaneo guardado si es reciente (< 2 horas) para evitar mostrar resultados viejos
       const saved = await storageGet([SCANS_KEY]);
       const scans = (saved && saved[SCANS_KEY]) || {};
-      if (dataset.primaryProject && scans[dataset.primaryProject]) {
-        state.scan = { ...scans[dataset.primaryProject], source: 'onedrive' };
+      const cached = dataset.primaryProject ? scans[dataset.primaryProject] : null;
+      if (cached && cached.scannedAt && Date.now() - cached.scannedAt < 2 * 60 * 60 * 1000) {
+        state.scan = { ...cached, source: 'onedrive' };
       }
 
       renderAll();
       showToast(`Proyecto ${dataset.primaryProject || '—'} cargado`);
     } catch (err) {
-      el.importError.textContent = `No se pudo leer el archivo: ${err && err.message ? err.message : err}`;
+      const msg = `No se pudo leer el archivo: ${err && err.message ? err.message : err}`;
+      el.importError.textContent = msg;
       el.importError.hidden = false;
+      showToast(msg);
     }
   }
 
@@ -233,9 +240,10 @@
   // ---------- Render: Tabla Dinámica + Combo Box de Tipo de equipo ----------
   function getCurrentPivot() {
     if (!state.dataset) return null;
+    const hasRelevant = state.dataset.items.some((i) => !i.isExcluded);
     return Core.buildPivotTable(state.dataset.items, {
       productTypes: state.selectedProductTypes,
-      includeExcluded: false,
+      includeExcluded: !hasRelevant,
     });
   }
 
@@ -244,7 +252,8 @@
     for (const proj of pivot.projects) {
       lines.push(`${proj.project}\t${proj.total}`);
       for (const gr of proj.grades) {
-        lines.push(`   ${gr.grade}\t${gr.total}`);
+        const gradeLabel = gr.grade === '(Sin grado)' ? '(en blanco)' : gr.grade;
+        lines.push(`   ${gradeLabel}\t${gr.total}`);
         if (state.showAuditorsInPivot) {
           for (const aud of gr.auditors) {
             lines.push(`      ${aud.auditor}\t${aud.total}`);
@@ -262,14 +271,15 @@
 
     el.labelToggleAuditors.textContent = state.showAuditorsInPivot ? 'Ocultar auditores' : 'Ver auditores';
 
-    const defaultTypes = pivot.productTypes.filter((p) => !p.excluded).map((p) => p.name);
+    const nonExcludedTypes = pivot.productTypes.filter((p) => !p.excluded).map((p) => p.name);
+    const defaultTypes = nonExcludedTypes.length ? nonExcludedTypes : pivot.productTypes.map((p) => p.name);
     const activeTypes = state.selectedProductTypes || defaultTypes;
     const activeSet = new Set(activeTypes);
 
     // Texto claro del combo box
     if (activeTypes.length === 1) {
       el.typeComboLabel.textContent = `${activeTypes[0]} (${pivot.grandTotal})`;
-    } else if (!state.selectedProductTypes && pivot.excludedCount > 0) {
+    } else if (!state.selectedProductTypes && nonExcludedTypes.length > 0 && pivot.excludedCount > 0) {
       el.typeComboLabel.textContent = `Equipos válidos (${pivot.grandTotal})`;
     } else if (activeTypes.length === pivot.productTypes.length) {
       el.typeComboLabel.textContent = `Todos los tipos (${pivot.grandTotal})`;
@@ -385,9 +395,10 @@
     const pivot = getCurrentPivot();
     if (!pivot) return;
 
+    const nonExcluded = pivot.productTypes.filter((p) => !p.excluded).map((p) => p.name);
     const allowedProductTypes = state.selectedProductTypes
       ? state.selectedProductTypes
-      : pivot.productTypes.filter((p) => !p.excluded).map((p) => p.name);
+      : (nonExcluded.length ? nonExcluded : pivot.productTypes.map((p) => p.name));
 
     el.btnDownloadExcel.disabled = true;
     try {
@@ -462,6 +473,12 @@
 
   function updateScanAnimation(prog) {
     if (!state.scanning || !prog) return;
+    if (prog.phase === 'closed') {
+      stopScanAnimation();
+      renderVerificationPanel();
+      showToast('Se cerró la pestaña de OneDrive antes de terminar.');
+      return;
+    }
     const pct = Math.max(18, Math.min(96, prog.pct || 25));
     el.scanAnimBar.style.width = `${pct}%`;
     if (prog.count > 0) {
@@ -498,10 +515,17 @@
       el.auditorSection.hidden = true;
       el.detailSection.hidden = true;
       el.preScanPrompt.hidden = state.scanning;
+      if (reqItems.length === 0) {
+        el.preScanPrompt.innerHTML =
+          '✓ Este proyecto <strong>no tiene equipos Grado C ni D</strong> — no requiere fotos en OneDrive.';
+      } else {
+        el.preScanPrompt.innerHTML =
+          `Haz clic en <strong>Verificar en OneDrive</strong> para comprobar los <strong>${reqItems.length}</strong> equipos Grado C y D sin abrir otra ventana.`;
+      }
       el.kpiGrid.innerHTML =
         `<div class="kpi-mini"><div class="kpi-mini-label">Grado C y D</div><div class="kpi-mini-val">${reqItems.length}</div><div class="kpi-mini-sub">C: ${cCount} · D: ${dCount}</div></div>` +
-        `<div class="kpi-mini"><div class="kpi-mini-label">Subidos</div><div class="kpi-mini-val">—</div><div class="kpi-mini-sub">Sin revisar</div></div>` +
-        `<div class="kpi-mini"><div class="kpi-mini-label">Faltan subir</div><div class="kpi-mini-val">—</div><div class="kpi-mini-sub">Sin revisar</div></div>`;
+        `<div class="kpi-mini"><div class="kpi-mini-label">Subidos</div><div class="kpi-mini-val">${reqItems.length === 0 ? '0' : '—'}</div><div class="kpi-mini-sub">${reqItems.length === 0 ? 'No requiere' : 'Sin revisar'}</div></div>` +
+        `<div class="kpi-mini ${reqItems.length === 0 ? 'kpi-ok' : ''}"><div class="kpi-mini-label">Faltan subir</div><div class="kpi-mini-val">${reqItems.length === 0 ? '0' : '—'}</div><div class="kpi-mini-sub">${reqItems.length === 0 ? 'Sin pendientes' : 'Sin revisar'}</div></div>`;
       return;
     }
 

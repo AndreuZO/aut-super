@@ -69,12 +69,19 @@
   }
 
   /**
-   * Normaliza un código Unique (conserva solo dígitos; si viene con notación decimal ".0", la limpia).
+   * Normaliza un código Unique (conserva solo dígitos; limpia ".0" o notación científica de Excel/CSV).
    * @param {string|number} value
    * @returns {string}
    */
   function normalizeUnique(value) {
-    const raw = String(value == null ? '' : value).trim().replace(/\.0+$/, '');
+    let raw = String(value == null ? '' : value).trim();
+    if (/^\d+(?:\.\d+)?e\+\d+$/i.test(raw)) {
+      const n = Number(raw);
+      if (Number.isFinite(n) && n > 0 && n <= Number.MAX_SAFE_INTEGER) {
+        raw = n.toFixed(0);
+      }
+    }
+    raw = raw.replace(/\.0+$/, '');
     const digits = raw.replace(/\D/g, '');
     return digits || raw;
   }
@@ -493,6 +500,7 @@
   /**
    * Extrae el Unique de 11 dígitos presente en el nombre de un archivo de OneDrive.
    * Si aparecen varios bloques de 11 dígitos, prioriza el que comienza con projectId.
+   * Como respaldo, si el proyecto tiene Uniques de 10 o 12 dígitos (<projectId> + 4 dígitos), también lo detecta.
    * @param {string} filename
    * @param {string} [projectId]
    * @returns {string|null}
@@ -500,12 +508,19 @@
   function extractUniqueFromFilename(filename, projectId) {
     const s = String(filename || '');
     const matches = s.match(/(?<!\d)\d{11}(?!\d)/g);
-    if (!matches || !matches.length) return null;
-    if (projectId) {
-      const pref = matches.find((m) => m.startsWith(String(projectId)));
-      if (pref) return pref;
+    if (matches && matches.length) {
+      if (projectId) {
+        const pref = matches.find((m) => m.startsWith(String(projectId)));
+        if (pref) return pref;
+      }
+      return matches[0];
     }
-    return matches[0];
+    if (projectId && /^\d{5,9}$/.test(String(projectId))) {
+      const reProj = new RegExp(`(?<!\\d)${projectId}\\d{3,5}(?!\\d)`);
+      const m = reProj.exec(s);
+      if (m) return m[0];
+    }
+    return null;
   }
 
   /**
@@ -523,7 +538,8 @@
   /**
    * Compara el nombre del Auditor en iinvision contra "Modificado por" en OneDrive.
    * Tolera segundos nombres (ej. "Andreu Zapata Oscco" vs "Andreu Jesus Zapata Oscco")
-   * y truncamientos leves al final del último apellido.
+   * y truncamientos leves del último apellido, evitando falsos positivos entre personas
+   * que solo comparten los dos nombres de pila (ej. "Luis Angel Espinoza" vs "Luis Angel Perez").
    * @param {string} auditorName
    * @param {string} uploaderName
    * @returns {boolean}
@@ -543,29 +559,24 @@
       return true;
     }
 
-    // Coincidencia de los primeros >=2 tokens + prefijo del siguiente (por si OneDrive truncó el último apellido)
+    // Extraer posibles apellidos (últimos 2 tokens cuando hay 3+ palabras, o último token cuando hay 2)
+    const surnamesOf = (tokens) => (tokens.length >= 3 ? tokens.slice(-2) : tokens.slice(-1));
+    const aSurnames = surnamesOf(a);
+    const bSurnames = surnamesOf(b);
+    const sharesSurname = aSurnames.some((sa) =>
+      bSurnames.some((sb) => sa === sb || (sa.length >= 3 && sb.startsWith(sa)) || (sb.length >= 3 && sa.startsWith(sb)))
+    );
+
+    if (!sharesSurname) return false;
+
+    // Si comparten al menos un apellido Y el primer nombre (o >=2 tokens en total), es la misma persona
+    if (a[0] === b[0]) return true;
+
     let matched = 0;
-    const unmatchedShort = [];
     for (const tok of shorter) {
       if (longerSet.has(tok)) matched++;
-      else unmatchedShort.push(tok);
     }
-    if (matched >= 2) {
-      if (unmatchedShort.length === 0) return true;
-      if (unmatchedShort.length === 1) {
-        const rem = unmatchedShort[0];
-        if (longer.some((lt) => lt.startsWith(rem) || rem.startsWith(lt))) return true;
-      }
-    }
-
-    // Fallback: primer nombre + primer apellido iguales
-    if (a.length >= 2 && b.length >= 2 && a[0] === b[0]) {
-      const aRest = a.slice(1);
-      const bRest = b.slice(1);
-      if (aRest.some((t) => bRest.includes(t))) return true;
-    }
-
-    return false;
+    return matched >= 2;
   }
 
   /**

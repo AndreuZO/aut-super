@@ -68,15 +68,14 @@ async function iniciarEscaneoSilencioso(projectId, url) {
 
 /**
  * Cierra la pestaña silenciosa temporal una vez que OneDrive terminó de reportar el listado.
- * Nunca cierra pestañas abiertas manualmente por el usuario.
- * @param {number|undefined} senderTabId
+ * Siempre cierra únicamente la pestaña temporal creada por la extensión (bgId), nunca las del usuario.
  */
-async function finalizarEscaneoSilencioso(senderTabId) {
+async function finalizarEscaneoSilencioso() {
   const data = await chrome.storage.local.get([PENDING_KEY]);
   const pending = data && data[PENDING_KEY];
   const bgId = pending && pending.backgroundTabId;
   await chrome.storage.local.remove([PENDING_KEY, PROGRESS_KEY]);
-  if (bgId != null && (senderTabId == null || senderTabId === bgId)) {
+  if (bgId != null) {
     await chrome.tabs.remove(bgId).catch(() => {});
   }
 }
@@ -98,7 +97,25 @@ chrome.action.onClicked.addListener(() => {
   abrirTablero();
 });
 
-chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+// Si la pestaña silenciosa se cierra manualmente antes de terminar, avisar al tablero para detener la animación
+chrome.tabs.onRemoved.addListener(async (closedTabId) => {
+  const data = await chrome.storage.local.get([PENDING_KEY]);
+  const pending = data && data[PENDING_KEY];
+  if (pending && pending.backgroundTabId === closedTabId) {
+    await chrome.storage.local.set({
+      [PROGRESS_KEY]: {
+        projectId: pending.projectId || '',
+        phase: 'closed',
+        count: 0,
+        pct: 0,
+        updatedAt: Date.now(),
+      },
+    });
+    await chrome.storage.local.remove(PENDING_KEY);
+  }
+});
+
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || !msg.type) return false;
 
   if (msg.type === 'OPEN_DASHBOARD') {
@@ -114,13 +131,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === 'SCAN_COMPLETE') {
-    finalizarEscaneoSilencioso(sender && sender.tab ? sender.tab.id : undefined)
-      .then(() => sendResponse({ ok: true }));
+    finalizarEscaneoSilencioso().then(() => sendResponse({ ok: true }));
     return true;
   }
 
   if (msg.type === 'CANCEL_ONEDRIVE_SCAN') {
-    finalizarEscaneoSilencioso(undefined).then(() => sendResponse({ ok: true }));
+    finalizarEscaneoSilencioso().then(() => sendResponse({ ok: true }));
     return true;
   }
 
