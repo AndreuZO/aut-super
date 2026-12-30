@@ -369,35 +369,26 @@
   }
 
   /**
-   * Calcula la etiqueta del filtro de Tipo de producto para la fila 1 de TAB 1 (igual que Excel).
-   * @param {object} pivot
-   * @returns {string}
-   */
-  function getPivotFilterLabel(pivot) {
-    const activeTypes = state.selectedProductTypes
-      ? state.selectedProductTypes
-      : pivot.productTypes.filter((p) => !p.excluded).map((p) => p.name);
-    if (activeTypes.length === 1) return activeTypes[0];
-    if (activeTypes.length === pivot.productTypes.length) return '(Todas)';
-    return '(Varios elementos)';
-  }
-
-  /**
-   * Genera y descarga un libro Excel (.xlsx) nombrado con el número de proyecto ("<proyecto>.xlsx")
-   * con dos pestañas: "TAB 1" (tabla dinámica) y "TAB2" (contenido completo importado de iinvision).
+   * Genera y descarga un libro Excel (.xlsx) con TABLA DINÁMICA REAL de Microsoft Excel
+   * nombrado con el número de proyecto ("<proyecto>.xlsx"):
+   *   - "TAB 1": Tabla dinámica interactiva (PivotStyleMedium9 azul #4F81BD) filtrada igual que en pantalla
+   *   - "TAB2" : Contenido completo importado de iinvision
    */
   async function downloadProjectExcel() {
     if (!state.dataset || !XlsxWriter) return;
     const pivot = getCurrentPivot();
     if (!pivot) return;
 
+    const allowedProductTypes = state.selectedProductTypes
+      ? state.selectedProductTypes
+      : pivot.productTypes.filter((p) => !p.excluded).map((p) => p.name);
+
     el.btnDownloadExcel.disabled = true;
     try {
       const bytes = await XlsxWriter.createProjectWorkbook({
-        pivot,
         rawRows: state.rawRows || [],
+        allowedProductTypes,
         showAuditors: state.showAuditorsInPivot,
-        filterLabel: getPivotFilterLabel(pivot),
       });
       const proj = (state.dataset.primaryProject || 'proyecto').replace(/[^\w-]/g, '');
       const filename = `${proj}.xlsx`;
@@ -405,7 +396,7 @@
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       });
       downloadBlob(blob, filename);
-      showToast(`Excel descargado: ${filename} (TAB 1 + TAB2)`);
+      showToast(`Excel con Tabla Dinámica descargado: ${filename}`);
     } catch (err) {
       showToast(`No se pudo generar el Excel: ${err && err.message ? err.message : err}`);
     } finally {

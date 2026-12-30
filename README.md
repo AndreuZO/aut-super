@@ -11,7 +11,7 @@ Extensión de Google Chrome (**Manifest V3**, **100% local**, **0 llamadas de re
 2. **Tabla dinámica en formato nativo de Excel para correo + descarga `.xlsx`**:
    - Genera al instante la tabla `Proyecto → Grado → Auditor` con filtro interactivo de **Tipo de producto**.
    - **Copiar tabla** copia el HTML nativo con formato exacto de tabla dinámica de Excel (`#4F81BD` / `#DCE6F1`, bordes y `Calibri 11pt`) para pegar con `Ctrl+V` directamente en Outlook/Gmail como tabla editable.
-   - **Descargar Excel** genera localmente `<N° Proyecto>.xlsx` (ej. `1185184.xlsx`) con dos pestañas: **`TAB 1`** (tabla dinámica estilizada) y **`TAB2`** (contenido completo importado con encabezado congelado y autofiltro).
+   - **Descargar Excel** genera localmente `<N° Proyecto>.xlsx` (ej. `1185184.xlsx`) con dos pestañas: **`TAB 1`** (**Tabla Dinámica real e interactiva de Microsoft Excel** con panel *Campos de tabla dinámica*, filtros desplegables, estilo `PivotStyleMedium9` con cabecera azul `#4F81BD` y filtro `Tipo de producto` activo) y **`TAB2`** (contenido completo importado con cabecera azul `#4F81BD` congelada y autofiltro).
    - Incluye botón **Limpiar** en la barra superior para vaciar los datos en pantalla y empezar otro proyecto al instante.
 3. **Verificación automática en OneDrive en segundo plano (sin abrir otra ventana ni descargar nada)**:
    - Al pulsar **Verificar OneDrive**, muestra una animación de comprobación integrada en el mismo tablero mientras lee en segundo plano la carpeta exacta del proyecto (`FOTOS DE AUDITORIA/<Proyecto>`), recorriendo todo el listado virtualizado (`spgrid`) sin descargar fotos ni videos y cerrando automáticamente la pestaña temporal al terminar.
