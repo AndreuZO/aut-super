@@ -316,7 +316,8 @@
     for (const proj of pivot.projects) {
       rowsHtml.push(`<tr class="row-project"><td>${escapeHtml(proj.project)}</td><td class="num">${proj.total}</td></tr>`);
       for (const gr of proj.grades) {
-        rowsHtml.push(`<tr class="row-grade"><td>${escapeHtml(gr.grade)}</td><td class="num">${gr.total}</td></tr>`);
+        const gradeLabel = gr.grade === '(Sin grado)' ? '(en blanco)' : gr.grade;
+        rowsHtml.push(`<tr class="row-grade"><td>${escapeHtml(gradeLabel)}</td><td class="num">${gr.total}</td></tr>`);
         if (state.showAuditorsInPivot) {
           for (const aud of gr.auditors) {
             rowsHtml.push(`<tr class="row-auditor"><td>${escapeHtml(aud.auditor)}</td><td class="num">${aud.total}</td></tr>`);

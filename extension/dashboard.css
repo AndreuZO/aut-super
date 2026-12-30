@@ -583,7 +583,8 @@ body {
   width: 100%;
   border-collapse: collapse;
   font-family: Calibri, "Segoe UI", Arial, sans-serif;
-  font-size: 15px;
+  font-size: 14.5px;
+  line-height: 1.25;
   color: #000;
   background: #fff;
 }
@@ -593,12 +594,11 @@ body {
   color: #fff;
   font-weight: 700;
   text-align: left;
-  padding: 6px 10px;
-  border-top: 1px solid #365F91;
-  border-bottom: 1px solid #365F91;
+  padding: 3px 6px;
+  border-top: 1px solid #4F81BD;
+  border-bottom: 1px solid #4F81BD;
 }
 
-.excel-pivot th.num,
 .excel-pivot td.num {
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -607,32 +607,33 @@ body {
 .excel-pivot tr.row-project td {
   background: #DCE6F1;
   font-weight: 700;
-  padding: 5px 10px;
+  padding: 3px 6px;
 }
 
 .excel-pivot tr.row-grade td {
-  padding: 4px 10px;
+  font-weight: 700;
+  padding: 2px 6px;
 }
 
 .excel-pivot tr.row-grade td:first-child {
-  padding-left: 24px;
+  padding-left: 16px;
 }
 
 .excel-pivot tr.row-auditor td {
-  padding: 3px 10px;
+  padding: 2px 6px;
   font-size: 13.5px;
   color: #334155;
 }
 
 .excel-pivot tr.row-auditor td:first-child {
-  padding-left: 40px;
+  padding-left: 30px;
 }
 
 .excel-pivot tr.row-total td {
   font-weight: 700;
-  padding: 6px 10px;
+  padding: 3px 6px;
   border-top: 1px solid #4F81BD;
-  border-bottom: 2px solid #365F91;
+  border-bottom: 1.5px solid #4F81BD;
   background: #fff;
 }
 

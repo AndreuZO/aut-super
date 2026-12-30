@@ -50,13 +50,15 @@ test('buildPivotTable excluye BOS y accesorios por defecto y permite incluirlos 
   assert.equal(withBos.grandTotal, 6);
 });
 
-test('buildPivotEmailHtml genera tabla HTML nativa con estilos inline exactos de Excel', () => {
+test('buildPivotEmailHtml genera HTML de portapapeles exacto de Excel (15pt, #4F81BD sin bgcolor, encabezados a la izquierda)', () => {
   const ds = Core.normalizeIinvisionRows(SAMPLE_ROWS_ES);
   const pivot = Core.buildPivotTable(ds.items);
   const html = Core.buildPivotEmailHtml(pivot, { showAuditors: false });
-  assert.ok(html.includes('<table'));
-  assert.ok(html.includes('#4F81BD'));
-  assert.ok(html.includes('#DCE6F1'));
+  assert.ok(html.includes('xmlns:x="urn:schemas-microsoft-com:office:excel"'));
+  assert.ok(html.includes('height:15.0pt'));
+  assert.ok(html.includes('background:#4F81BD'));
+  assert.ok(html.includes('background:#DCE6F1'));
+  assert.ok(!html.includes('bgcolor='));
   assert.ok(html.includes('Etiquetas de fila'));
   assert.ok(html.includes('Cuenta de Único'));
   assert.ok(html.includes('1200733'));
